@@ -194,7 +194,7 @@ class EsgPage:
         self.widget, lay = _page()
         rows = [(bid, summarize(store.load_project(bid))) for bid, _ in store.list_buildings()]
         lay.addWidget(header("Sürdürülebilirlik", "Karbon ve ESG göstergeleri",
-                             "Emisyon faktörleri: elektrik 0,469 kgCO₂e/kWh (ETKB 2023), doğalgaz 0,202 (IPCC). Sınıflar tahminidir, resmî EKB değildir."))
+                             "Emisyon faktörleri: elektrik 0,469 kgCO₂e/kWh (ETKB 2023), doğalgaz 0,182 (IPCC, üst ısıl değer kWh). Sınıflar tahminidir, resmî EKB değildir."))
         if not rows:
             return
         base_year = max(r["project"].year for _, r in rows)

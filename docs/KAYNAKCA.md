@@ -12,7 +12,7 @@ Bu dosya `edifice/evidence.py` kaydından üretilir (`python tools/make_docs.py`
 | Grup | Parametre | Değer | Düzey | Kaynak | Not |
 |---|---|---|---|---|---|
 | Karbon | Elektrik emisyon faktörü | 0,469 kgCO₂e/kWh | Kaynak okundu | ETKB_EF2023, SAHIN2022 | ETKB resmî 2023 değeri, dağıtım hattından bağlı tüketim noktası (iletimden bağlıysa 0,436). Şahin & Esen (2022) 2020 üretim bazlı 0,437 ile tutarlı. |
-| Karbon | Doğalgaz emisyon faktörü | 0,202 kgCO₂/kWh | İkincil aktarım | IPCC2006 | Net kalorifik değer bazı. Fatura kWh'si üst ısıl değere göreyse yaklaşık 0,182 kullanın. |
+| Karbon | Doğalgaz emisyon faktörü | 0,182 kgCO₂/kWh (üst ısıl değer) | İkincil aktarım | IPCC2006, IPCC2006_CH1, EPDK_UID | Türkiye'de doğalgaz faturasındaki kWh üst ısıl değere göredir (EPDK tebliği: 9155 kcal/Sm³ = 10,64 kWh/Sm³). IPCC faktörü (56,1 kg/GJ = 0,202 kg/kWh) alt ısıl değer bazlıdır ve doğalgazda alt ısıl değer üst ısıl değerden yaklaşık %10 düşüktür; bu yüzden 0,202 × 0,9 ≈ 0,182 kullanılır. KWh'yi alt ısıl değere göre giriyorsanız 0,202 yazın. |
 | Kıyas | Gösterge seti (EUI, karbon, su) | SNET kWh/m²·yıl · kgCO₂e/m²·yıl · m³/m²·yıl | Kaynak okundu | ETKB_KIYASLAMA | Uygulamadaki göstergeler ETKB'nin önerdiği ölçülmüş (operasyonel) kıyaslama göstergeleriyle aynıdır; birincil enerji (SBET) için resmî katsayılara ulaşılamadı. |
 | Kıyas | Kullanım tipine göre EUI kıyas değerleri | Ayarlar'daki tablo | Kaynak okundu | ES2024, ES_SCORE | ABD ulusal medyanı (CBECS). Türkiye iklimi/uygulaması farklıdır; BEP-TR referans değerleri girilirse değiştirin. |
 | Kıyas | Karbon yoğunluğu kıyas değeri | kıyas EUI x ağırlıklı emisyon faktörü | Varsayım | - | Elektrik/gaz payı %50 varsayımıyla türetilir; doğrudan kaynak yok. |
@@ -152,6 +152,62 @@ Ember (2024). Türkiye Electricity Review 2024.
 2023'te kömür üretimi rekor 118 TWh; toplam üretimin yaklaşık %36'sı (322 TWh). Kömür payı yüksek kaldığı için şebeke emisyon yoğunluğu yüksektir.
 
 https://ember-energy.org/latest-insights/turkiye-electricity-review-2024
+
+### IPCC2006_CH1 (Kaynak okundu)
+
+IPCC (2006). 2006 IPCC Guidelines for National Greenhouse Gas Inventories, Vol. 2 Energy, Ch. 1 Introduction, Bölüm 1.4.1.2 (enerji birimlerinin dönüşümü).
+
+Kılavuzlar net (alt) kalorifik değer kullanır; doğal ve imal gazların çoğunda alt kalorifik değer üst kalorifik değerden yaklaşık yüzde 10 düşüktür.
+
+https://www.ipcc-nggip.iges.or.jp/public/2006gl/pdf/2_Volume2/V2_1_Ch1_Introduction.pdf
+
+### EPDK_UID (İkincil aktarım)
+
+Doğal Gaz Dağıtım Şirketlerinin Perakende Satışlarında Fiili Üst Isıl Değerin Uygulanması Hakkında Tebliğ (EPDK), Md. 3-6.
+
+Perakende satış üst ısıl değere göredir; referans 9155 kcal/m³ üst ısıl değer, 1 m³ = 10,64 kWh (15 °C, 1,01325 bar). Fiili üst ısıl değer dönem ortalamasıdır (ISO 6976). Metin bir mevzuat veritabanından okundu.
+
+https://www.lexpera.com.tr/mevzuat/tebligler/dogal-gaz-dagitim-sirketlerinin-perakende-satislarinda-fiili-ust-isil-degerin-uygulanmasi-hakkinda-1
+
+### CSB_YAGMUR (Kaynak okundu)
+
+T.C. Çevre, Şehircilik ve İklim Değişikliği Bakanlığı. Yağmur Suyu ve Gri Su Sistemleri Kılavuzu (2025).
+
+Yıllık yağmur suyu verimi Y = A × h × e × η (A çatı izdüşüm alanı m², h yıllık yağış mm, e akış katsayısı TS EN 16941-1 Çizelge 2, η hidrolik arıtma verimi). Depo ≥ yıllık verimin %6'sı. Örnek (Ankara, eğimli pürüzlü çatı): e = 0,8, η = 0,9, h = 392,4 mm. Gri su yalnız duş/küvet/lavabodan toplanır, yalnız klozet rezervuarında kullanılır; depo ≥ günlük rezervuar ihtiyacının yarısı (TS EN 16941-2). Kılavuz tavsiye niteliğindedir.
+
+https://webdosya.csb.gov.tr/db/meslekihizmetler/menu/yagmur-gri-su-klavuz-05_20250312114534.pdf
+
+### PAIY2025 (İkincil aktarım)
+
+Planlı Alanlar İmar Yönetmeliğinde Değişiklik Yapılmasına Dair Yönetmelik, RG 11.3.2025/32838, Md. 57/A(5).
+
+Yağmur suyu sistemi zorunlu: parsel > 2.000 m² ya da toplam çatı izdüşümü > 1.000 m² yapılarda ve kamu yapılarında, depo ihtiyacı > 7 m³ ise (TS EN 16941-1). Gri su zorunlu: > 200 yataklı konaklama, inşaat alanı > 10.000 m² AVM, > 30.000 m² kamu binası; sağlık ve eğitim yapıları muaf (TS EN 16941-2). Yalnız parselde yeni yapılacak yapılar için aranır. Metin Resmî Gazete'nin bir aynasından okundu.
+
+https://www.alomaliye.com/2025/03/11/planli-alanlar-imar-yonetmeliginde-degisiklik-yapilmasina-dair-yonetmelik/
+
+### SUVER2024 (İkincil aktarım)
+
+Su Verimliliği Yönetmeliği (Tarım ve Orman Bakanlığı), RG 27.12.2024/32765.
+
+Ek-1'deki kurumlar (belediyeler, üniversiteler, OSB'ler vb.) Bakanlığın belirlediği sürede su verimliliği sistemi kurar ve belge alır (Md. 5, 7); ortak yönetilen yerleşkeler tek belge alır (Md. 7/7). Yağmur suyu ve gri su 'alışılmamış su kaynağı' sayılır (Md. 3). Ek eşikleri okunmadı.
+
+https://www.alomaliye.com/2024/12/27/su-verimliligi-yonetmeligi/
+
+### ASHRAE_CAL (İkincil aktarım)
+
+Ruiz G.R., Bandera C.F. / ASHRAE Handbook Fundamentals (2013) aktarımı: kalibre simülasyon ölçütleri. Frontiers in Mechanical Engineering 5:20 (2019).
+
+Aylık veride NMBE ±%5, CV(RMSE) < %15; saatlik veride NMBE %10, CV(RMSE) < %30. Bunlar KALİBRE SİMÜLASYON ölçütleridir; regresyon baz modeli için LBNL rehberi kendi önerisi olarak R² > 0,7, CV(RMSE) < %25 verir. ASHRAE Guideline 14 metni okunmadı.
+
+https://www.frontiersin.org/journals/mechanical-engineering/articles/10.3389/fmech.2019.00020/pdf
+
+### EU244_PERIOD (Kaynak okundu)
+
+Commission Delegated Regulation (EU) No 244/2012, Annex I 4.2 (hesap dönemi, kalıntı değer).
+
+Hesap dönemi konut ve kamu binaları için 30 yıl, ticari konut dışı binalar için 20 yıl. Kalıntı değer: ilk yatırım/yenileme bedelinin ekonomik ömre göre doğrusal amortismanı, hesap döneminin başına indirgenir; yenileme bedeli tahmini ekonomik ömre göre yapılır.
+
+https://eur-lex.europa.eu/eli/reg_del/2012/244/oj/eng
 
 ### IPCC2006 (İkincil aktarım)
 

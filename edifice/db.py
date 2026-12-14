@@ -127,11 +127,29 @@ class Store:
         """Kanıta dayalı varsayılanlara geçiş: eski (kaynaksız) kayıtlı varsayımlar ve katalog bir kez sıfırlanır."""
         row = self.conn.execute("SELECT value FROM settings WHERE key='evidence_version'").fetchone()
         if row and row[0] == self.EVIDENCE_VERSION:
+            self._migrate_gas_ef_gcv()
             return
         with self.conn:
             self.conn.execute("DELETE FROM settings WHERE key='assumptions'")
             self.conn.execute("DELETE FROM opportunities")
             self.conn.execute("INSERT OR REPLACE INTO settings VALUES ('evidence_version', ?)", (self.EVIDENCE_VERSION,))
+            self.conn.execute("INSERT OR REPLACE INTO settings VALUES ('gas_ef_gcv', '1')")
+
+    def _migrate_gas_ef_gcv(self):
+        """Doğalgaz emisyon faktörü üst ısıl değer bazına (0,202 -> 0,182) bir kez taşınır; kullanıcı başka bir değer girdiyse dokunulmaz."""
+        if self.conn.execute("SELECT 1 FROM settings WHERE key='gas_ef_gcv'").fetchone():
+            return
+        with self.conn:
+            row = self.conn.execute("SELECT value FROM settings WHERE key='assumptions'").fetchone()
+            if row:
+                try:
+                    d = json.loads(row[0])
+                    if abs(float(d.get("emission", {}).get("gas", 0)) - 0.202) < 1e-9:
+                        d["emission"]["gas"] = 0.182
+                        self.conn.execute("UPDATE settings SET value=? WHERE key='assumptions'", (json.dumps(d, ensure_ascii=False),))
+                except (ValueError, TypeError, AttributeError):
+                    pass
+            self.conn.execute("INSERT OR REPLACE INTO settings VALUES ('gas_ef_gcv', '1')")
 
     def get_setting(self, key: str, default: str | None = None) -> str | None:
         row = self.conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()

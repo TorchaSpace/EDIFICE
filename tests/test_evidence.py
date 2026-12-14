@@ -28,7 +28,8 @@ def test_energy_star_conversion_matches_published_values():
 def test_emission_factors_follow_sources():
     ef = Assumptions().emission_factor_kg_per_kwh
     assert ef[UtilityType.ELECTRICITY] == 0.469      # ETKB 2023 dağıtım hattı (tCO2e/MWh)
-    assert math.isclose(ef[UtilityType.GAS], 56.1 * 0.0036, abs_tol=0.0005)         # IPCC 56,1 kg/GJ
+    # IPCC 56,1 kg/GJ alt ısıl değer bazlı; Türkiye faturası üst ısıl değer kWh verir, AID ≈ 0,9 · ÜID (IPCC Cilt 2 Böl. 1.4.1.2)
+    assert math.isclose(ef[UtilityType.GAS], 56.1 * 0.0036 * 0.9, abs_tol=0.0005)
 
 
 def test_boiler_range_matches_efficiency_arithmetic():

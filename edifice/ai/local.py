@@ -489,7 +489,7 @@ class LocalAssistant:
     def a_carbon(self, q, t, b, c):
         k = self._kpi(t)
         return (f"Yıllık karbon salımı **{_n(k['karbon_kg'] / 1000, 1)} tCO₂** ({_n(k['karbon_kg_m2'], 1)} kg/m²).\n\n"
-                "Emisyon faktörleri: elektrik 0,469 kgCO₂e/kWh (ETKB 2023, birincil kaynak), doğalgaz 0,202 (IPCC).")
+                "Emisyon faktörleri: elektrik 0,469 kgCO₂e/kWh (ETKB 2023, birincil kaynak), doğalgaz 0,182 (IPCC, faturadaki üst ısıl değer kWh başına).")
 
     def a_water(self, q, t, b, c):
         k = self._kpi(t)
@@ -709,7 +709,7 @@ class LocalAssistant:
         return (f"Enerji olarak **{more}** daha çok: elektrik {_n(k.electricity_kwh / 1000)} MWh (%{100 * k.electricity_kwh / tot:.0f}), "
                 f"doğalgaz {_n(k.gas_kwh / 1000)} MWh (%{100 * k.gas_kwh / tot:.0f}).\n\n"
                 f"Karbonda elektriğin payı %{100 * ce / ctot:.0f}, doğalgazınki %{100 * cg / ctot:.0f} "
-                f"(emisyon faktörleri 0,469 ve 0,202 kgCO₂e/kWh).")
+                f"(emisyon faktörleri {_n(a.emission_factor_kg_per_kwh[UtilityType.ELECTRICITY], 3)} ve {_n(a.emission_factor_kg_per_kwh[UtilityType.GAS], 3)} kgCO₂e/kWh).")
 
     def _month_yoy(self, t, m: int) -> str:
         from ..models import UtilityType

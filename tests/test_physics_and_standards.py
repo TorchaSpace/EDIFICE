@@ -269,3 +269,67 @@ def test_every_requested_standard_and_tool_is_assessed():
 def test_standards_document_is_up_to_date():
     doc = ROOT / "docs" / "STANDART_ANALIZI.md"
     assert doc.read_text(encoding="utf-8").strip() == render_markdown().strip(), "python tools/make_docs.py çalıştırın"
+
+
+# ---------------------------------------------------------------- doğrulama turu düzeltmeleri
+
+def test_gas_emission_factor_is_on_gross_heating_value_basis():
+    from edifice.invoice import GAS_KWH_PER_SM3
+    assert GAS_KWH_PER_SM3 == pytest.approx(9155 * 4.184 / 3600, abs=0.01)     # EPDK: 9155 kcal/Sm³ ÜID = 10,64 kWh
+    assert Assumptions().emission_factor_kg_per_kwh[UtilityType.GAS] == pytest.approx(0.202 * 0.9, abs=5e-4)
+
+
+def test_stored_gas_factor_migrates_once_and_respects_user_value():
+    import json
+    from edifice.db import Store, assumptions_to_json
+    st = Store(":memory:")
+    a = Assumptions()
+    a.emission_factor_kg_per_kwh[UtilityType.GAS] = 0.202
+    st.conn.execute("INSERT OR REPLACE INTO settings VALUES ('assumptions', ?)", (assumptions_to_json(a),))
+    st.conn.execute("DELETE FROM settings WHERE key='gas_ef_gcv'")
+    st._migrate_gas_ef_gcv()
+    assert st.load_assumptions().emission_factor_kg_per_kwh[UtilityType.GAS] == pytest.approx(0.182)
+    a.emission_factor_kg_per_kwh[UtilityType.GAS] = 0.19                       # kullanıcı değeri: dokunulmaz
+    st.conn.execute("UPDATE settings SET value=? WHERE key='assumptions'", (assumptions_to_json(a),))
+    st.conn.execute("DELETE FROM settings WHERE key='gas_ef_gcv'")
+    st._migrate_gas_ef_gcv()
+    assert json.loads(st.get_setting("assumptions"))["emission"]["gas"] == pytest.approx(0.19)
+
+
+def test_calibration_criteria_and_scaled_fit(dd):
+    e = env_sample()
+    hdd = ev.hdd_from_weather(dd)
+    model = ev.delivered_kwh(e, hdd)
+    exact = {k: v for k, v in model.items() if k[0] >= 2023 and v > 0}
+    assert ev.calibrate(e, exact, hdd).meets_criteria
+    biased = {k: v * 1.2 for k, v in exact.items()}
+    cal = ev.calibrate(e, biased, hdd)
+    assert not cal.meets_criteria and cal.scaled.cv_rmse == pytest.approx(0, abs=1e-9)
+
+
+# ---------------------------------------------------------------- yağmur suyu / gri su (ÇŞİDB kılavuzu)
+
+def test_rainwater_matches_ministry_worked_example():
+    from edifice.engine import water
+    y = water.rain_yield_m3(1500, 392.4, 0.8, 0.9)
+    assert y * 1000 == pytest.approx(423_792, rel=1e-6)                          # kılavuz örneği: 423.792 L/yıl
+    rep = water.assess({"roof_m2": 1500, "precip_mm": 392.4, "runoff": 0.8, "efficiency": 0.9})
+    assert rep.rain_tank_min_m3 == pytest.approx(25.43, abs=0.01)                  # %6 → 25,43 m³
+    assert rep.rain_required                                                       # çatı > 1.000 m², depo > 7 m³
+    assert rep.rain_saving_m3 is None                                              # ihtiyaç girilmeden tasarruf uydurulmaz
+
+
+def test_rainwater_and_greywater_rules():
+    from edifice.engine import water
+    small = water.assess({"roof_m2": 300, "precip_mm": 400, "runoff": 0.8, "efficiency": 0.9, "parcel_m2": 900})
+    assert small.rain_required is False
+    ok, _ = water.grey_required("konaklama", 250, None)
+    assert ok and not water.grey_required("eğitim", None, 50_000)[0]
+    assert water.grey_required("kamu", None, 30_001)[0] and not water.grey_required("avm", None, 9_000)[0]
+    rep = water.assess({"roof_m2": 1500, "precip_mm": 400, "runoff": 0.8, "efficiency": 0.9, "nonpotable_m3_year": 300,
+                        "persons": 100, "toilet_l_day": 35, "grey_l_day": 60, "days_year": 250}, measured_water_m3=2000)
+    assert rep.grey_tank_min_m3 == pytest.approx(0.5 * 100 * 35 / 1000)          # kılavuz: 100 kişi, 3.500 L → 1.750 L
+    assert rep.rain_saving_m3 == 300 and rep.grey_saving_m3 == pytest.approx(3.5 * 250)
+    assert rep.total_saving_m3 == 300                                              # aynı klozet ihtiyacı paylaşılır
+    with pytest.raises(ValueError):
+        water.rain_yield_m3(100, 400, 1.5, 0.9)

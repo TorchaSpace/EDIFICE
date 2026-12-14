@@ -15,8 +15,9 @@ from .bulk_import import MONTHS, norm, parse_number
 from .models import UtilityReading, UtilityType
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
-# Doğalgaz faturası yalnız Sm³ veriyorsa kWh'ye çevirme katsayısı: yaklaşık üst ısıl değer, VARSAYIM (fatura kWh veriyorsa kullanılmaz).
-GAS_KWH_PER_SM3 = 9.4
+# Doğalgaz faturası yalnız Sm³ veriyorsa kWh'ye çevirme katsayısı. EPDK tebliği referansı: 9155 kcal/Sm³ üst ısıl değer = 10,64 kWh/Sm³
+# (fatura kWh'si de üst ısıl değere göredir). Fiili değer döneme göre değişir; fatura kWh veriyorsa bu katsayı kullanılmaz.
+GAS_KWH_PER_SM3 = 10.64
 MIN_TEXT_CHARS = 40          # bundan az metin = metin katmanı yok
 
 
@@ -172,7 +173,7 @@ def parse_invoice_text(text: str, source: str = "") -> InvoiceParse:
             sm3 = _find_number(t, r"toplam tuketim|tuketim|hacim|miktar", r"(?:sm3|sm³|m3|m³)")
             if sm3:
                 r.consumption = sm3 * GAS_KWH_PER_SM3
-                r.warnings.append(f"Faturada kWh bulunamadı; {sm3:g} Sm³ × {GAS_KWH_PER_SM3} kWh/Sm³ ile çevrildi (varsayım, gerçek ısıl değer faturada yazar).")
+                r.warnings.append(f"Faturada kWh bulunamadı; {sm3:g} Sm³ × {GAS_KWH_PER_SM3} kWh/Sm³ ile çevrildi (EPDK referans üst ısıl değeri; fiili değer faturada yazar).")
     elif r.utility == UtilityType.WATER:
         r.consumption = _find_number(t, r"toplam tuketim|tuketim|su tuketim|miktar", r"(?:m3|m³|ton)")
     if r.utility and r.consumption is None:

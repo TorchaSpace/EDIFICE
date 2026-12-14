@@ -36,7 +36,7 @@ def test_gas_sm3_converted_with_warning():
     r = parse_invoice_text(GAS_SM3)
     assert r.utility == UtilityType.GAS and (r.year, r.month) == (2025, 2)
     assert r.consumption == 1000 * GAS_KWH_PER_SM3 and r.cost == 9500.0
-    assert any("varsayım" in w for w in r.warnings)
+    assert any("üst ısıl değer" in w for w in r.warnings)          # EPDK referansı (10,64 kWh/Sm³), fiili değer faturada
 
 
 def test_water():

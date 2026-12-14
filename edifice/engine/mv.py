@@ -14,7 +14,8 @@ from .stats import fractional_savings_uncertainty
 from .weather_norm import _fit
 
 MIN_PRE, MIN_POST = 12, 3
-CVRMSE_LIMIT = 0.15       # ASHRAE Guideline 14 aylık kalibrasyon ölçütü (varsayım olarak alındı; kaynak doğrudan okunmadı)
+CVRMSE_LIMIT = 0.15       # aylık KALİBRE SİMÜLASYON ölçütü (ASHRAE Fundamentals 2013 aktarımı, evidence ASHRAE_CAL); regresyon baz
+                          # modeli için bilinçli olarak sıkı tutuldu (LBNL önerisi < %25). Guideline 14 metni okunmadı.
 NMBE_LIMIT = 0.05
 Z95 = 1.96
 

@@ -6,10 +6,11 @@ OptimizationPage: katalog önerilerinden Pareto cephesi (NPV, enerji, karbon, su
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QAbstractItemView, QDoubleSpinBox, QGridLayout, QHBoxLayout, QHeaderView, QPushButton,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QHeaderView, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from ..engine import envelope as ev
+from ..engine import water as wt
 from ..engine.opportunities import unit_prices
 from ..engine.optimizer import pareto_packages, weighted_best
 from ..models import UtilityType
@@ -191,6 +192,8 @@ class PhysicsPage:
         if errs:
             self.msg.setText(" · ".join(errs))
             return
+        if self.env.get("water"):
+            env["water"] = self.env["water"]            # su sekmesinin girdileri aynı kayıtta tutulur
         self.env = env
         if self.store is not None and self.project.building_id is not None:
             self.store.save_envelope(self.project.building_id, env)
@@ -234,7 +237,8 @@ class PhysicsPage:
         lines = [f"Normal yıl HDD (15 °C taban): {fmt(rep.hdd_year, 0)} K·gün → model yıllık ısıtma yakıtı {fmt(rep.model_kwh_year / 1000, 1)} MWh."]
         cal = rep.calibration
         if cal and cal.ok:
-            lines.append(f"Ölçülen doğalgaz / model = {fmt(cal.ratio, 2)} ({cal.n} ısıtma ayı; {cal.stats.as_text()}). {cal.note}")
+            lines.append(f"Ölçülen doğalgaz / model = {fmt(cal.ratio, 2)} ({cal.n} ısıtma ayı). Ham model: {cal.stats.as_text()}; "
+                         f"oranla ölçeklenmiş: CV(RMSE) %{fmt(cal.scaled.cv_rmse * 100, 1)}. {cal.note}")
         elif cal:
             lines.append(cal.note)
         if rep.inverse_hlc:
@@ -314,3 +318,114 @@ class OptimizationPage:
                      colors={0: G if p is best else (AMBER if p.npv < 0 else TEXT), 2: RED if p.npv < 0 else G}, mono_from=1)
         _fit_height(t, len(show))
         self.out.lay.addWidget(t)
+
+
+class WaterPage:
+    """Yağmur suyu ve gri su: verim, asgari depo, şebeke suyu tasarrufu ve imar yönetmeliği zorunluluk kontrolü."""
+
+    KINDS = ["Diğer", "Konaklama", "AVM", "Kamu", "Sağlık", "Eğitim"]
+
+    def __init__(self, project, store):
+        self.project, self.store = project, store
+        stored = store.load_envelope(project.building_id) if store is not None else {}
+        w = stored.get("water") or {}
+        self.widget, lay = _page()
+        lay.addWidget(header("Projeler", "Su geri kazanımı: yağmur suyu ve gri su",
+                             "ÇŞİDB Yağmur Suyu ve Gri Su Sistemleri Kılavuzu (TS EN 16941-1/-2): yıllık verim = çatı alanı × yağış × akış katsayısı × verim; "
+                             "depo ≥ verimin %6'sı. Zorunluluk Planlı Alanlar İmar Yönetmeliği 57/A(5)'e göre kontrol edilir (yalnız yeni yapılarda aranır). "
+                             "Katsayılar ve yağış sizin girdinizdir; uydurulmaz."))
+        form = Panel("Girdiler")
+        g = QGridLayout()
+        g.setHorizontalSpacing(14)
+        g.setVerticalSpacing(10)
+        self.roof = _spin(0, 1e7, 0, 50, w.get("roof_m2") or 0, " m²")
+        self.parcel = _spin(0, 1e8, 0, 100, w.get("parcel_m2") or 0, " m²")
+        self.precip = _spin(0, 5000, 1, 10, w.get("precip_mm") or 0, " mm/yıl")
+        self.runoff = _spin(0, 1, 2, 0.05, w.get("runoff") or 0)
+        self.eff = _spin(0, 1, 2, 0.05, w.get("efficiency") or 0)
+        self.nonpot = _spin(0, 1e8, 0, 50, w.get("nonpotable_m3_year") or 0, " m³/yıl")
+        g.addWidget(field("Çatı izdüşüm alanı", self.roof), 0, 0)
+        g.addWidget(field("Parsel alanı", self.parcel), 0, 1)
+        g.addWidget(field("Yıllık yağış", self.precip, "MGM il ortalaması (kılavuz örneği Ankara 392,4 mm)."), 0, 2)
+        g.addWidget(field("Akış katsayısı e", self.runoff, "TS EN 16941-1 Çizelge 2 (kılavuz örneği eğimli pürüzlü çatı 0,8)."), 1, 0)
+        g.addWidget(field("Hidrolik arıtma verimi η", self.eff, "Kılavuz örneği 0,9."), 1, 1)
+        g.addWidget(field("Yıllık içilemez su ihtiyacı", self.nonpot, "Klozet + bahçe sulama; yağmur suyu bununla sınırlıdır."), 1, 2)
+        self.kind = QComboBox()
+        self.kind.addItems(self.KINDS)
+        self.kind.setCurrentText(w.get("kind_label") or "Diğer")
+        self.public = QCheckBox("Kamu yapısı")
+        self.public.setChecked(bool(w.get("public")))
+        self.beds = _spin(0, 100000, 0, 10, w.get("beds") or 0)
+        self.carea = _spin(0, 1e7, 0, 100, w.get("construction_m2") or project.building.floor_area_m2 or 0, " m²")
+        g.addWidget(field("Yapı türü (gri su eşiği)", self.kind), 2, 0)
+        g.addWidget(field("Yatak sayısı (konaklama)", self.beds), 2, 1)
+        g.addWidget(field("İnşaat alanı", self.carea), 2, 2)
+        g.addWidget(self.public, 3, 0)
+        self.persons = _spin(0, 1e6, 0, 10, w.get("persons") or project.building.occupants or 0, " kişi")
+        self.toilet = _spin(0, 500, 1, 1, w.get("toilet_l_day") or 0, " L/kişi·gün")
+        self.grey = _spin(0, 500, 1, 1, w.get("grey_l_day") or 0, " L/kişi·gün")
+        self.days = _spin(0, 366, 0, 1, w.get("days_year") or 0, " gün/yıl")
+        g.addWidget(field("Kullanıcı sayısı", self.persons), 4, 0)
+        g.addWidget(field("Klozet suyu ihtiyacı", self.toilet, "Ölçüm ya da armatür verisi."), 4, 1)
+        g.addWidget(field("Gri su üretimi (duş, lavabo)", self.grey), 4, 2)
+        g.addWidget(field("Yılda kullanım günü", self.days), 5, 0)
+        form.lay.addLayout(g)
+        bar = QHBoxLayout()
+        bar.addStretch()
+        save = QPushButton("Kaydet ve hesapla")
+        save.setObjectName("primary")
+        save.setCursor(Qt.PointingHandCursor)
+        save.clicked.connect(self.save)
+        bar.addWidget(save)
+        form.lay.addLayout(bar)
+        lay.addWidget(form)
+        self.out = _body(Panel("Sonuç"))
+        lay.addWidget(self.out)
+        lay.addStretch()
+        self.render()
+
+    def read(self) -> dict:
+        v = lambda s: s.value() if s.value() > s.minimum() else None
+        kind = self.kind.currentText()
+        return {"roof_m2": v(self.roof), "parcel_m2": v(self.parcel), "precip_mm": v(self.precip), "runoff": v(self.runoff),
+                "efficiency": v(self.eff), "nonpotable_m3_year": v(self.nonpot), "kind": kind.lower(), "kind_label": kind,
+                "public": self.public.isChecked(), "beds": int(self.beds.value()), "construction_m2": v(self.carea),
+                "persons": v(self.persons), "toilet_l_day": v(self.toilet), "grey_l_day": v(self.grey), "days_year": v(self.days)}
+
+    def save(self):
+        if self.store is not None and self.project.building_id is not None:
+            env = self.store.load_envelope(self.project.building_id)
+            env["water"] = self.read()
+            self.store.save_envelope(self.project.building_id, env)
+        self.render()
+
+    def _measured(self) -> float | None:
+        try:
+            return self.project.kpis().water_m3 or None
+        except (ValueError, ZeroDivisionError):
+            return None
+
+    def render(self):
+        _clear_layout(self.out.lay)
+        rep = wt.assess(self.read(), self._measured())
+        if not rep.ok:
+            self.out.lay.addWidget(muted("Eksik girdiler: " + "; ".join(rep.missing)))
+            return
+        lines = [f"Yıllık yağmur suyu verimi: {fmt(rep.rain_yield_m3, 1)} m³ · asgari depo: {fmt(rep.rain_tank_min_m3, 1)} m³"]
+        if rep.grey_tank_min_m3 is not None:
+            lines.append(f"Gri su asgari depo (günlük klozet ihtiyacının yarısı): {fmt(rep.grey_tank_min_m3, 2)} m³")
+        if rep.rain_saving_m3 is not None or rep.grey_saving_m3 is not None:
+            price = 0.0
+            try:
+                k = self.project.kpis()
+                price = k.water_cost / k.water_m3 if k.water_m3 else 0.0
+            except (ValueError, ZeroDivisionError):
+                pass
+            tot = rep.total_saving_m3
+            lines.append(f"Şebeke suyu tasarrufu (üst sınır): {fmt(tot, 0)} m³/yıl"
+                         + (f" ≈ {fmt(tot * price, 0)} ₺/yıl" if price else "")
+                         + (f" (ölçülen tüketimin %{fmt(100 * tot / rep.measured_water_m3, 0)}'i)" if rep.measured_water_m3 else ""))
+        for s in lines + rep.reasons:
+            self.out.lay.addWidget(muted(s))
+        self.out.lay.addWidget(muted(f"Zorunluluk: yağmur suyu {'EVET' if rep.rain_required else 'hayır'} · gri su {'EVET' if rep.grey_required else 'hayır'}. "
+                                     "Aylık depo simülasyonu yapılmaz (yıllık denge); mevsimsel taşma hesaba katılmaz."))

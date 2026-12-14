@@ -150,6 +150,10 @@ def effective_hlc_from_slope(slope_kwh_per_hdd: float, eta: float) -> float:
 
 # ---------------------------------------------------------------- 5) kalibrasyon
 
+# Aylık kalibrasyon ölçütleri: ASHRAE Handbook Fundamentals (2013) / Guideline 14 aktarımı (evidence: ASHRAE_CAL, ikincil)
+CAL_NMBE_MONTHLY, CAL_CVRMSE_MONTHLY = 0.05, 0.15
+
+
 @dataclass
 class Calibration:
     ok: bool
@@ -157,6 +161,8 @@ class Calibration:
     ratio: float = 1.0                 # Σ ölçülen / Σ model (aynı aylar)
     stats: ErrorStats | None = None    # kalibrasyonsuz model vs ölçüm
     n: int = 0
+    scaled: ErrorStats | None = None   # oranla ölçeklenmiş model vs ölçüm (aylık dağılımın uyumu)
+    meets_criteria: bool = False       # ham model aylık ölçütleri (NMBE ±%5, CV(RMSE) < %15) sağlıyor mu
 
 
 def calibrate(env: dict, measured_gas: dict, hdd: dict, min_months: int = 6) -> Calibration:
@@ -169,10 +175,17 @@ def calibrate(env: dict, measured_gas: dict, hdd: dict, min_months: int = 6) -> 
     f = [model[k] for k in keys]
     st = error_stats(y, f, p=0)
     ratio = sum(y) / sum(f) if sum(f) else 1.0
-    note = ("Model ölçümle uyumlu." if abs(ratio - 1) <= 0.25 else
-            "Model ile ölçüm arasında %25'ten büyük fark var: kabuk alanları, U değerleri, hava değişimi ya da verim girdilerini kontrol edin "
-            "(sıcak su/pişirme gazı da faturada olabilir).")
-    return Calibration(True, note, ratio, st, len(keys))
+    scaled = error_stats(y, [v * ratio for v in f], p=0)
+    meets = abs(st.nmbe) <= CAL_NMBE_MONTHLY and st.cv_rmse < CAL_CVRMSE_MONTHLY
+    if meets:
+        note = "Model aylık kalibrasyon ölçütlerini sağlıyor (NMBE ±%5, CV(RMSE) < %15)."
+    elif scaled.cv_rmse < CAL_CVRMSE_MONTHLY:
+        note = ("Aylık dağılım uyumlu ama seviye farklı: girdiler (alan, U, hava değişimi, verim) gözden geçirilmeli. "
+                "Önlem etkisi göreli uygulandığı için tasarruf hesabı yine kullanılabilir.")
+    else:
+        note = ("Aylık dağılım da uyumsuz: faturada sıcak su/pişirme gazı, farklı işletme saatleri ya da hatalı girdiler olabilir; "
+                "sonuç yalnız yön göstericidir.")
+    return Calibration(True, note, ratio, st, len(keys), scaled, meets)
 
 
 # ---------------------------------------------------------------- önlemler ve birleşik etki

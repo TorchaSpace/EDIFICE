@@ -62,7 +62,8 @@ DEFAULT_EUI_BY_USE = {k: round(v * 3.15459, 1) for k, v in _ES.items()}
 class Assumptions:
     emission_factor_kg_per_kwh: dict = field(default_factory=lambda: {
         UtilityType.ELECTRICITY: 0.469,   # ETKB 2023, dağıtım hattından bağlı tüketim noktası (tCO2e/MWh)
-        UtilityType.GAS: 0.202,           # IPCC 2006: 56,1 kg/GJ (NCV)
+        UtilityType.GAS: 0.182,           # IPCC 2006: 56,1 kg/GJ (alt ısıl değer) = 0,202/kWh_AID; Türkiye faturası kWh'yi ÜST ısıl
+                                          # değere göre verir (10,64 kWh/Sm³), AID ≈ %90 ÜID (IPCC Cilt 2 Böl. 1.4.1.2) → 0,202 × 0,9
     })
     # Bina kullanım tipine göre kıyas değerleri (placeholder, doğrulanmalı)
     benchmark_eui_kwh_m2: float = 150.0        # kullanım tipi için kıyas yoksa yedek (elektrik + gaz)

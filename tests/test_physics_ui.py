@@ -62,3 +62,25 @@ def test_optimization_page_and_tabs_open():
     assert page.points and any(x.pareto for x in page.points)
     page.w["carbon"].setValue(5.0)                                         # ağırlık değişince yeniden çizer
     assert "önerilen" in " ".join(l.text() for l in page.out.findChildren(QLabel))
+
+
+def test_water_page_saves_without_clobbering_envelope():
+    _app()
+    from edifice.ui.physics_page import WaterPage
+    store = Store(":memory:")
+    bid = store.seed_demo()
+    p = store.load_project(bid)
+    store.save_envelope(bid, {"volume_m3": 100.0, "elements": []})
+    page = WaterPage(p, store)
+    assert "Eksik girdiler" in _texts(page)
+    page.roof.setValue(1500)
+    page.precip.setValue(392.4)
+    page.runoff.setValue(0.8)
+    page.eff.setValue(0.9)
+    page.save()
+    env = store.load_envelope(bid)
+    assert env["volume_m3"] == 100.0 and env["water"]["roof_m2"] == 1500
+    assert "423,8" in _texts(page)
+    ph = PhysicsPage(p, store)
+    ph.save()                                                                   # fizik sekmesi kaydı su girdisini silmez
+    assert store.load_envelope(bid)["water"]["roof_m2"] == 1500

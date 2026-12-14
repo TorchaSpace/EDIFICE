@@ -29,7 +29,7 @@ from .solar_page import SolarLoader, SolarPage
 from .weather_loader import WeatherLoader
 from .assistant_chat import ChatPage, ChatState, TrainingPage
 from .projects_page import ProjectsTrackerPage
-from .physics_page import OptimizationPage, PhysicsPage
+from .physics_page import OptimizationPage, PhysicsPage, WaterPage
 from .tabs_page import ComingSoonPage, ReportPage, TabsPage
 from .portfolio import AssistantPage, EsgPage, FinancePage, PortfolioPage, summarize
 from .settings_page import SettingsPage
@@ -41,6 +41,7 @@ KEYWORDS = {"Genel Bakış": "özet dashboard kpi sağlık skoru enerji sınıf�
             "İklim": "hava sıcaklık tahmin", "Portföy": "binalar harita liste", "Öneriler": "dönüşüm tasarruf led yalıtım",
             "Proje takibi": "gantt durum tamamlandı gerçekleşen tasarruf m&v", "Mevcut vs Hedef": "senaryo bütçe npv",
             "Fizik modeli": "kabuk u değeri yalıtım ts 825 iso 6946 ısı kaybı kalibrasyon pencere kazan", "Optimizasyon": "pareto çok amaçlı karbon enerji su ağırlık",
+            "Su geri kazanımı": "yağmur suyu gri su depo ts en 16941 imar yönetmeliği",
             "Güneş enerjisi (GES)": "güneş solar panel pv çatı", "Birim fiyat analizi": "kwh fiyat tarife",
             "Yük profili ve tarife": "saatlik sayaç pik t1 t2 t3", "Teşvik bulucu": "hibe kredi destek",
             "Finansman karması": "kredi özkaynak", "Sohbet": "yapay zeka soru", "Karbon ve hedefler": "esg crrem emisyon",
@@ -263,7 +264,7 @@ class MainWindow(QMainWindow):
         self.report_page = ReportPage(project, self.export_report, self.export_pack, self.store)
         self.pages = [("Genel Bakış", TabsPage([("Genel Bakış", sub["Genel Bakış"]), ("Tüketim", sub["Tüketim"]), ("İklim", sub["İklim"])])),
                       ("Portföy", PortfolioPage(self.store, self.open_building, self.search.text().strip())),
-                      ("Projeler", TabsPage([("Öneriler", sub["Öneriler"]), ("Proje takibi", sub["Proje takibi"]), ("Mevcut vs Hedef", sub["Mevcut vs Hedef"]), ("Fizik modeli", sub["Fizik modeli"]), ("Optimizasyon", OptimizationPage(project))])),
+                      ("Projeler", TabsPage([("Öneriler", sub["Öneriler"]), ("Proje takibi", sub["Proje takibi"]), ("Mevcut vs Hedef", sub["Mevcut vs Hedef"]), ("Fizik modeli", sub["Fizik modeli"]), ("Su geri kazanımı", WaterPage(project, self.store)), ("Optimizasyon", OptimizationPage(project))])),
                       ("Finans", TabsPage([("Portföy finansı", FinancePage(self.store, self.open_building)), ("Güneş enerjisi (GES)", sub["GES"]), ("Birim fiyat analizi", PricePage(project)), ("Yük profili ve tarife", LoadPage(project, self.store)), ("Teşvik bulucu", IncentivesPage(project, self.store)), ("Finansman karması", FinancingPage(project, self.store))])),
                       ("Ortaklar", TabsPage([("Ortaklar", PartnersPage(self.store))])),
                       ("Asistan", TabsPage([("Sohbet", sub["Sohbet"]),
