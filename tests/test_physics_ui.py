@@ -1,0 +1,64 @@
+"""Fizik modeli ve optimizasyon sekmeleri: girdi kaydı, hava gelince yeniden hesap, eksik girdide çökmeden açıklama."""
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication, QLabel, QTableWidget  # noqa: E402
+
+from edifice import weather  # noqa: E402
+from edifice.db import Store  # noqa: E402
+from edifice.ui.main_window import MainWindow  # noqa: E402
+from edifice.ui.physics_page import OptimizationPage, PhysicsPage, format_layers, parse_layers  # noqa: E402
+from test_weather_norm import synth_daily  # noqa: E402
+
+
+def _app():
+    return QApplication.instance() or QApplication([])
+
+
+def _texts(page):
+    return " ".join(l.text() for l in page.out.findChildren(QLabel))
+
+
+def test_layer_text_roundtrip():
+    assert parse_layers("0,20:0,50; 0,02:0,87") == [[0.2, 0.5], [0.02, 0.87]]
+    assert parse_layers(format_layers([[0.2, 0.5]])) == [[0.2, 0.5]]
+
+
+def test_physics_page_saves_and_computes_packages():
+    _app()
+    store = Store(":memory:")
+    bid = store.seed_demo()
+    p = store.load_project(bid)
+    page = PhysicsPage(p, store)
+    assert "Eksik girdiler" in _texts(page)                               # boşken uydurmaz, ne eksik olduğunu söyler
+    env = {"volume_m3": 9000, "ach": 0.8, "eta": 0.85, "insulation_lambda": 0.035, "eta_new": 0.95,
+           "targets": {"wall": 0.5, "window": 1.6}, "costs": {"wall": 900},
+           "elements": [{"name": "Duvar", "kind": "wall", "area": 1200, "layers": [[0.2, 0.5]]},
+                        {"name": "Pencere", "kind": "window", "area": 300, "u": 2.8}]}
+    store.save_envelope(bid, env)
+    page = PhysicsPage(p, store)
+    got, errs = page.read_env()
+    assert not errs and len(got["elements"]) == 2 and got["elements"][0]["layers"] == [[0.2, 0.5]]
+    assert got["elements"][0]["area"] == 1200
+    page.save()
+    assert store.load_envelope(bid)["eta"] == 0.85
+    page.set_dd(weather.monthly_degree_days(synth_daily(2014, 2025, lambda y: 0.0)))
+    tables = page.out.findChildren(QTableWidget)
+    assert len(tables) == 2 and tables[1].rowCount() == 7                # 3 önlem: 3 tekli + 3 ikili + 1 üçlü
+    assert "Normal yıl HDD" in _texts(page)
+
+
+def test_optimization_page_and_tabs_open():
+    _app()
+    store = Store(":memory:")
+    bid = store.seed_demo()
+    w = MainWindow(store.load_project(bid), store)
+    for tab in ("Fizik modeli", "Optimizasyon"):
+        w.go("Projeler", tab)
+        assert w._tab_of(w.cur) == tab
+    w.go("Raporlar", "Kaynaklar ve Yöntem")
+    page = OptimizationPage(store.load_project(bid))
+    assert page.points and any(x.pareto for x in page.points)
+    page.w["carbon"].setValue(5.0)                                         # ağırlık değişince yeniden çizer
+    assert "önerilen" in " ".join(l.text() for l in page.out.findChildren(QLabel))

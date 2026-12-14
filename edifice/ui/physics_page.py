@@ -1,0 +1,316 @@
+"""Fizik modeli ve çok amaçlı optimizasyon sekmeleri (Projeler altında).
+
+PhysicsPage: bina kabuğu girdisi (EN ISO 6946 U-değeri, ısı kayıp katsayısı, derece-gün ısıtma ihtiyacı), ölçümle kalibrasyon,
+ters model (faturadan etkin ısı kaybı) ve binaya özgü otomatik önlem paketleri (birleşik etki fizikten).
+OptimizationPage: katalog önerilerinden Pareto cephesi (NPV, enerji, karbon, su) ve kullanıcı ağırlıklı seçim."""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QAbstractItemView, QDoubleSpinBox, QGridLayout, QHBoxLayout, QHeaderView, QPushButton,
+                               QTableWidget, QTableWidgetItem, QVBoxLayout)
+
+from ..engine import envelope as ev
+from ..engine.opportunities import unit_prices
+from ..engine.optimizer import pareto_packages, weighted_best
+from ..models import UtilityType
+from .forms import field, tune_spin
+from .pages import _clear_layout, _fit_height, _page, _set_row, _table
+from .widgets import AMBER, G, RED, TEXT, Panel, fmt, header, muted
+
+KIND_BY_LABEL = {v: k for k, v in ev.KINDS.items()}
+
+
+def _spin(lo, hi, dec, step, val=0.0, suffix=""):
+    s = QDoubleSpinBox()
+    s.setRange(lo, hi)
+    s.setDecimals(dec)
+    s.setSingleStep(step)
+    s.setValue(val)
+    s.setSpecialValueText("—")              # en düşük değer = girilmedi
+    if suffix:
+        s.setSuffix(suffix)
+    return tune_spin(s)
+
+
+def _body(panel: Panel) -> Panel:
+    """Panel başlığını koruyup yeniden çizilen içeriği ayrı bir yerleşimde tutar (panel.lay -> içerik)."""
+    inner = QVBoxLayout()
+    inner.setSpacing(6)
+    panel.layout().addLayout(inner)
+    panel.lay = inner
+    return panel
+
+
+def parse_layers(text: str) -> list[list[float]]:
+    """"0,20:0,50; 0,02:0,87" -> [[0.20, 0.50], [0.02, 0.87]] (kalınlık m : λ W/mK)."""
+    out = []
+    for part in (text or "").replace(",", ".").split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        d, lam = part.split(":")
+        out.append([float(d), float(lam)])
+    return out
+
+
+def format_layers(layers) -> str:
+    return "; ".join(f"{d:g}:{lam:g}" for d, lam in layers or []).replace(".", ",")
+
+
+class PhysicsPage:
+    COLS = ["Ad", "Tür", "Alan (m²)", "U (W/m²K)", "Katmanlar (kalınlık m : λ W/mK; ...)"]
+
+    def __init__(self, project, store, dd: dict | None = None):
+        self.project, self.store, self.dd = project, store, dd or {}
+        self.env = store.load_envelope(project.building_id) if store is not None else {}
+        self.widget, lay = _page()
+        lay.addWidget(header("Projeler", "Fizik modeli: bina kabuğu ve dönüşüm paketleri",
+                             "Kabuk elemanlarından U-değeri (EN ISO 6946 ilkesi) ve ısı kayıp katsayısı hesaplanır; aylık ısıtma ihtiyacı derece-gün "
+                             "yaklaşımıyla bulunur ve ölçülen doğalgazla karşılaştırılır. Önlemlerin birleşik etkisi fizikten hesaplanır (toplanmaz). "
+                             "Varsayılan değer UYDURULMAZ: eksik girdi varsa ne eksik olduğu yazılır. Bu TS 825 / EN ISO 52016-1 hesabı değildir."))
+        form = Panel("Girdiler", "Saha etüdü ya da proje belgelerinden")
+        g = QGridLayout()
+        g.setHorizontalSpacing(14)
+        g.setVerticalSpacing(10)
+        e = self.env
+        self.vol = _spin(0, 10_000_000, 0, 100, e.get("volume_m3") or 0, " m³")
+        self.ach = _spin(-0.01, 20, 2, 0.05, e.get("ach") if e.get("ach") is not None else -0.01, " 1/h")
+        self.eta = _spin(0, 1.2, 2, 0.01, e.get("eta") or 0)
+        self.tb = _spin(0, 0.5, 3, 0.01, e.get("thermal_bridge_du") or 0, " W/m²K")
+        g.addWidget(field("Isıtılan hacim", self.vol), 0, 0)
+        g.addWidget(field("Hava değişim sayısı", self.ach, "Ölçüm (blower door) ya da tahmin; EN 16798 debisinden türetme henüz yok."), 0, 1)
+        g.addWidget(field("Isıtma sistemi mevsimsel verimi", self.eta, "0-1 (yoğuşmalı kazanda alt ısıl değere göre 1'i aşabilir)."), 0, 2)
+        g.addWidget(field("Isı köprüsü eki ΔU", self.tb, "Opak alana toptan ek; bilinmiyorsa boş."), 0, 3)
+        tg = e.get("targets") or {}
+        self.t_wall = _spin(0, 5, 2, 0.05, tg.get("wall") or 0, " W/m²K")
+        self.t_roof = _spin(0, 5, 2, 0.05, tg.get("roof") or 0, " W/m²K")
+        self.t_floor = _spin(0, 5, 2, 0.05, tg.get("floor") or 0, " W/m²K")
+        self.t_win = _spin(0, 7, 2, 0.05, tg.get("window") or 0, " W/m²K")
+        hint = "Hedef U: TS 825:2024 bölge sınır değeri ya da proje hedefi (sınır değerler doğrulanmadığından varsayılan yok)."
+        g.addWidget(field("Hedef U · duvar", self.t_wall, hint), 1, 0)
+        g.addWidget(field("Hedef U · çatı", self.t_roof), 1, 1)
+        g.addWidget(field("Hedef U · döşeme", self.t_floor), 1, 2)
+        g.addWidget(field("Hedef U · pencere", self.t_win), 1, 3)
+        self.lam = _spin(0, 1, 3, 0.001, e.get("insulation_lambda") or 0, " W/mK")
+        self.eta_new = _spin(0, 1.2, 2, 0.01, e.get("eta_new") or 0)
+        self.ach_new = _spin(0, 20, 2, 0.05, e.get("ach_new") or 0, " 1/h")
+        g.addWidget(field("Yalıtım malzemesi λ", self.lam, "Üretici beyanı (TS EN 13163/13162 vb. etiket)."), 2, 0)
+        g.addWidget(field("Yeni sistem verimi", self.eta_new), 2, 1)
+        g.addWidget(field("Sızdırmazlık sonrası n", self.ach_new), 2, 2)
+        cs = e.get("costs") or {}
+        self.c_wall = _spin(0, 1e6, 0, 50, cs.get("wall") or 0, " ₺/m²")
+        self.c_roof = _spin(0, 1e6, 0, 50, cs.get("roof") or 0, " ₺/m²")
+        self.c_floor = _spin(0, 1e6, 0, 50, cs.get("floor") or 0, " ₺/m²")
+        self.c_win = _spin(0, 1e6, 0, 50, cs.get("window") or 0, " ₺/m²")
+        self.c_boiler = _spin(0, 1e9, 0, 1000, cs.get("boiler") or 0, " ₺")
+        self.c_air = _spin(0, 1e9, 0, 1000, cs.get("airtight") or 0, " ₺")
+        g.addWidget(field("Bedel · duvar yalıtımı", self.c_wall, "Teklif/keşif bedeli; boşsa finans hesaplanmaz."), 3, 0)
+        g.addWidget(field("Bedel · çatı yalıtımı", self.c_roof), 3, 1)
+        g.addWidget(field("Bedel · döşeme yalıtımı", self.c_floor), 3, 2)
+        g.addWidget(field("Bedel · pencere", self.c_win), 3, 3)
+        g.addWidget(field("Bedel · kazan", self.c_boiler), 2, 3)
+        g.addWidget(field("Bedel · sızdırmazlık", self.c_air), 4, 0)
+        form.lay.addLayout(g)
+
+        self.table = QTableWidget(0, len(self.COLS))
+        self.table.setHorizontalHeaderLabels([c.upper() for c in self.COLS])
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setMinimumHeight(220)
+        for el in e.get("elements") or []:
+            self._add_row(el)
+        form.lay.addWidget(muted("Tür: " + ", ".join(ev.KINDS.values()) + ". U girilirse katmanlar yok sayılır. Toprak temaslı döşeme için U doğrudan girilmeli."))
+        form.lay.addWidget(self.table)
+        bar = QHBoxLayout()
+        add = QPushButton("+ Eleman ekle")
+        add.setObjectName("export")
+        add.clicked.connect(lambda: self._add_row({"name": "Dış duvar", "kind": "wall", "area": 0}))
+        rm = QPushButton("Seçili elemanı sil")
+        rm.setObjectName("export")
+        rm.clicked.connect(self._remove_row)
+        save = QPushButton("Kaydet ve hesapla")
+        save.setObjectName("primary")
+        save.setCursor(Qt.PointingHandCursor)
+        save.clicked.connect(self.save)
+        bar.addWidget(add)
+        bar.addWidget(rm)
+        bar.addStretch()
+        bar.addWidget(save)
+        form.lay.addLayout(bar)
+        self.msg = muted("")
+        form.lay.addWidget(self.msg)
+        lay.addWidget(form)
+        self.out = _body(Panel("Sonuçlar", "Model, ölçümle karşılaştırma ve otomatik dönüşüm paketleri"))
+        lay.addWidget(self.out)
+        lay.addStretch()
+        self.render()
+
+    # ---- tablo
+    def _add_row(self, el: dict):
+        r = self.table.rowCount()
+        self.table.insertRow(r)
+        vals = [el.get("name", ""), ev.KINDS.get(el.get("kind", "wall"), "Dış duvar"),
+                fmt(float(el.get("area") or 0), 1) if el.get("area") else "",
+                f"{float(el['u']):g}".replace(".", ",") if el.get("u") is not None else "", format_layers(el.get("layers"))]
+        for c, v in enumerate(vals):
+            self.table.setItem(r, c, QTableWidgetItem(v))
+
+    def _remove_row(self):
+        r = self.table.currentRow()
+        if r >= 0:
+            self.table.removeRow(r)
+
+    def read_env(self) -> tuple[dict, list[str]]:
+        errs, els = [], []
+        num = lambda s: float(s.replace(".", "").replace(",", ".")) if "," in s else float(s)
+        for r in range(self.table.rowCount()):
+            txt = [(self.table.item(r, c).text().strip() if self.table.item(r, c) else "") for c in range(len(self.COLS))]
+            if not any(txt):
+                continue
+            el = {"name": txt[0] or f"Eleman {r + 1}", "kind": KIND_BY_LABEL.get(txt[1], txt[1] if txt[1] in ev.KINDS else "wall")}
+            try:
+                el["area"] = num(txt[2]) if txt[2] else 0.0
+                if txt[3]:
+                    el["u"] = float(txt[3].replace(",", "."))
+                elif txt[4]:
+                    el["layers"] = parse_layers(txt[4])
+            except ValueError:
+                errs.append(f"Satır {r + 1}: sayı okunamadı")
+            els.append(el)
+        v = lambda s: s.value() if s.value() > s.minimum() else None
+        env = {"elements": els, "volume_m3": v(self.vol), "ach": v(self.ach), "eta": v(self.eta),
+               "thermal_bridge_du": v(self.tb) or 0.0, "insulation_lambda": v(self.lam), "eta_new": v(self.eta_new), "ach_new": v(self.ach_new),
+               "targets": {k: s.value() for k, s in (("wall", self.t_wall), ("roof", self.t_roof), ("floor", self.t_floor), ("window", self.t_win)) if s.value() > 0},
+               "costs": {k: s.value() for k, s in (("wall", self.c_wall), ("roof", self.c_roof), ("floor", self.c_floor), ("window", self.c_win),
+                                                    ("boiler", self.c_boiler), ("airtight", self.c_air)) if s.value() > 0}}
+        return env, errs
+
+    def save(self):
+        env, errs = self.read_env()
+        if errs:
+            self.msg.setText(" · ".join(errs))
+            return
+        self.env = env
+        if self.store is not None and self.project.building_id is not None:
+            self.store.save_envelope(self.project.building_id, env)
+        self.msg.setText("Kaydedildi.")
+        self.render()
+
+    def set_dd(self, dd: dict):
+        self.dd = dd or {}
+        self.render()
+
+    # ---- sonuç
+    def _gas(self) -> dict:
+        return {(r.year, r.month): r.consumption for r in self.project.readings if r.utility == UtilityType.GAS and r.consumption > 0}
+
+    def render(self):
+        _clear_layout(self.out.lay)
+        slope = None
+        if self.dd:
+            from ..engine.weather_norm import fit_models
+            m = fit_models(self.project, self.dd).get(UtilityType.GAS)
+            slope = m[1] if m else None
+        rep = ev.building_report(self.env, self._gas(), self.dd, slope)
+        if rep.missing and rep.loss is None:
+            self.out.lay.addWidget(muted("Eksik girdiler: " + "; ".join(rep.missing)))
+            if slope:
+                self.out.lay.addWidget(muted(f"Ters model (kabuk verisi olmadan): faturadan doğalgaz–HDD eğimi {fmt(slope, 1)} kWh/HDD. "
+                                             "Sistem verimini girince etkin ısı kayıp katsayısı hesaplanır."))
+            return
+        hl = rep.loss
+        t = _table(["Bileşen", "Pay", "H (W/K)"])
+        rows = [(k, v) for k, v in hl.share().items()]
+        t.setRowCount(len(rows))
+        for i, (k, v) in enumerate(rows):
+            _set_row(t, i, [k, f"%{fmt(v * 100)}", fmt(v * hl.h_total, 0)], mono_from=1)
+        _fit_height(t, len(rows))
+        self.out.lay.addWidget(muted(f"Toplam ısı kayıp katsayısı H = {fmt(hl.h_total, 0)} W/K (iletim {fmt(hl.h_tr, 0)}, havalandırma {fmt(hl.h_ve, 0)})."))
+        self.out.lay.addWidget(t)
+        if not rep.ok:
+            self.out.lay.addWidget(muted(rep.note or "; ".join(rep.missing)))
+            return
+        lines = [f"Normal yıl HDD (15 °C taban): {fmt(rep.hdd_year, 0)} K·gün → model yıllık ısıtma yakıtı {fmt(rep.model_kwh_year / 1000, 1)} MWh."]
+        cal = rep.calibration
+        if cal and cal.ok:
+            lines.append(f"Ölçülen doğalgaz / model = {fmt(cal.ratio, 2)} ({cal.n} ısıtma ayı; {cal.stats.as_text()}). {cal.note}")
+        elif cal:
+            lines.append(cal.note)
+        if rep.inverse_hlc:
+            lines.append(f"Ters model (faturadan): etkin H ≈ {fmt(rep.inverse_hlc, 0)} W/K; kabuk hesabı {fmt(hl.h_total, 0)} W/K.")
+        for s in lines:
+            self.out.lay.addWidget(muted(s))
+        if not rep.packages:
+            self.out.lay.addWidget(muted(rep.note))
+            return
+        price = unit_prices(self.project.readings, self.project.year).get(UtilityType.GAS, 0.0) if self.project.readings else 0.0
+        ef = self.project.assumptions.emission_factor_kg_per_kwh[UtilityType.GAS]
+        pk = sorted(rep.packages, key=lambda p: -p.reduction)
+        t2 = _table(["Paket", "Isıtma yakıtı azalması", "Tek tek toplamı", "Tasarruf (MWh/yıl)", "CO2e (t/yıl)", "CAPEX (₺)", "Basit geri ödeme"])
+        t2.setRowCount(len(pk))
+        for i, p in enumerate(pk):
+            kwh = ev.calibrated_saving_kwh(rep, p)
+            pay = (p.capex / (kwh * price)) if (p.capex and kwh > 0 and price > 0) else None
+            _set_row(t2, i, [" + ".join(p.labels), f"%{fmt(p.reduction * 100, 1)}",
+                             f"%{fmt(p.sum_of_singles * 100, 1)}" if p.sum_of_singles is not None else "—",
+                             fmt(kwh / 1000, 1), fmt(kwh * ef / 1000, 1), fmt(p.capex, 0) if p.capex is not None else "bedel yok",
+                             f"{pay:.1f} yıl".replace(".", ",") if pay else "—"], colors={1: G}, mono_from=1)
+        _fit_height(t2, min(len(pk), 16))
+        self.out.lay.addWidget(muted("Birleşik paketlerde 'Tek tek toplamı' sütunu, etkileri basitçe toplamanın ne kadar abartacağını gösterir. "
+                                     "Tasarruf, ölçülen yıllık doğalgaza modelin GÖRELİ azalması uygulanarak bulunur."))
+        self.out.lay.addWidget(t2)
+
+
+class OptimizationPage:
+    """Katalog önerilerinden çok amaçlı (NPV, enerji, karbon, su) Pareto cephesi."""
+
+    def __init__(self, project):
+        self.project = project
+        self.widget, lay = _page()
+        lay.addWidget(header("Projeler", "Çok amaçlı optimizasyon",
+                             "Bütün öneri kombinasyonları değerlendirilir; hiçbir amaçta daha kötü olmadan başka bir amaçta daha iyi olan bir alternatifi "
+                             "bulunmayan paketler (Pareto cephesi) listelenir. Ağırlıklar sizin tercihinizdir; başlangıçta eşittir."))
+        p = Panel("Ağırlıklar", "Cephe içinde her amaç 0-1'e ölçeklenir")
+        row = QHBoxLayout()
+        self.w = {}
+        for key, label in (("npv", "Finans (NPV)"), ("energy", "Enerji"), ("carbon", "Karbon"), ("water", "Su")):
+            s = _spin(0, 10, 1, 0.5, 1.0)
+            s.setSpecialValueText("")
+            s.valueChanged.connect(self.render)
+            self.w[key] = s
+            row.addWidget(field(label, s))
+        p.lay.addLayout(row)
+        p.lay.addWidget(muted("Su önlemi henüz katalogda olmadığı için su amacı şimdilik sıfırdır (TS EN 16941 açığı)."))
+        lay.addWidget(p)
+        self.out = _body(Panel("Pareto cephesi", "NPV'ye göre sıralı; yeşil satır ağırlıklara göre önerilen paket"))
+        lay.addWidget(self.out)
+        lay.addStretch()
+        self.points = []
+        try:
+            k = project.kpis()
+            prices = unit_prices(project.readings, project.year)
+            self.points = pareto_packages(project.opportunities, project.building, k, prices, project.assumptions)
+        except (ValueError, ZeroDivisionError):
+            self.points = []
+        self.render()
+
+    def render(self):
+        _clear_layout(self.out.lay)
+        front = sorted([p for p in self.points if p.pareto], key=lambda p: -p.npv)
+        if not front:
+            self.out.lay.addWidget(muted("Hesaplanacak öneri ya da tam yıl verisi yok."))
+            return
+        best = weighted_best(self.points, {k: s.value() for k, s in self.w.items()})
+        names = {o.code: o.name for o in self.project.opportunities}
+        self.out.lay.addWidget(muted(f"{len(self.points)} paket değerlendirildi; {len(front)} tanesi cephede. "
+                                     f"Ağırlıklara göre önerilen: {', '.join(names.get(c, c) for c in best.codes)}."))
+        t = _table(["Paket", "CAPEX (bin ₺)", "NPV (bin ₺)", "Enerji (MWh/yıl)", "Karbon (t/yıl)"])
+        show = front[:25]
+        t.setRowCount(len(show))
+        for i, p in enumerate(show):
+            _set_row(t, i, [", ".join(names.get(c, c) for c in p.codes), fmt(p.capex / 1000), fmt(p.npv / 1000),
+                            fmt(p.energy_saved_kwh / 1000, 1), fmt(p.carbon_saved_kg / 1000, 1)],
+                     colors={0: G if p is best else (AMBER if p.npv < 0 else TEXT), 2: RED if p.npv < 0 else G}, mono_from=1)
+        _fit_height(t, len(show))
+        self.out.lay.addWidget(t)

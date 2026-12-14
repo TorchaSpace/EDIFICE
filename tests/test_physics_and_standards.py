@@ -1,0 +1,271 @@
+"""Fizik modeli (EN ISO 6946 + derece-gün), birleşik etki, küresel maliyet, Pareto, hata ölçütleri, veri kökeni,
+Eğitim/Doğrulama/Test ayrımı ve standart kapsamı kaydı."""
+import math
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from edifice import weather
+from edifice.calc_registry import CALCULATIONS, STANDARDS, TOOLS, render_markdown
+from edifice.dataset_split import (MedianEUIBaseline, Sample, check_no_leakage, evaluate, run_baseline, split)
+from edifice.engine import envelope as ev
+from edifice.engine.finance import global_cost
+from edifice.engine.optimizer import best_package, pareto_packages, weighted_best
+from edifice.engine.stats import error_stats, fractional_savings_uncertainty
+from edifice.engine.weather_norm import _fit
+from edifice.models import Assumptions, UtilityType
+from edifice.provenance import ESTIMATED, MEASURED, MISSING, classify
+from edifice.service import Project
+from test_weather_norm import synth_daily
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def env_sample(**kw):
+    e = {"volume_m3": 9000.0, "ach": 0.8, "eta": 0.85, "thermal_bridge_du": 0.0,
+         "elements": [{"name": "Dış duvar", "kind": "wall", "area": 1200.0, "layers": [[0.20, 0.50], [0.02, 0.87]]},
+                      {"name": "Çatı", "kind": "roof", "area": 600.0, "u": 1.2},
+                      {"name": "Döşeme", "kind": "floor", "area": 600.0, "u": 0.9},
+                      {"name": "Pencere", "kind": "window", "area": 350.0, "u": 2.8}]}
+    e.update(kw)
+    return e
+
+
+@pytest.fixture(scope="module")
+def dd():
+    return weather.monthly_degree_days(synth_daily(2014, 2025, lambda y: 0.0))
+
+
+# ---------------------------------------------------------------- EN ISO 6946
+
+def test_u_value_from_layers_matches_hand_calculation():
+    wall = {"kind": "wall", "layers": [[0.20, 0.50], [0.02, 0.87]]}
+    r = 0.13 + 0.20 / 0.50 + 0.02 / 0.87 + 0.04
+    assert ev.u_value(wall) == pytest.approx(1 / r)
+    roof = {"kind": "roof", "layers": [[0.2, 2.0]]}                     # yukarı akış: R_si 0,10
+    assert ev.u_value(roof) == pytest.approx(1 / (0.10 + 0.1 + 0.04))
+    floor = {"kind": "floor", "layers": [[0.2, 2.0]], "heat_flow": "down"}
+    assert ev.u_value(floor) == pytest.approx(1 / (0.17 + 0.1 + 0.04))
+
+
+def test_invalid_inputs_are_reported_not_defaulted():
+    with pytest.raises(ev.EnvelopeError):
+        ev.u_value({"name": "x", "layers": [[0.1, 0]]})
+    miss = ev.validate({"elements": []})
+    assert any("hacim" in m for m in miss) and any("verim" in m for m in miss) and any("Hava" in m for m in miss)
+    rep = ev.building_report({}, {}, {})
+    assert not rep.ok and rep.missing
+
+
+def test_heat_loss_components():
+    e = env_sample()
+    hl = ev.heat_loss(e)
+    ua = sum(ev.u_value(x) * x["area"] for x in e["elements"])
+    assert hl.h_tr == pytest.approx(ua)
+    assert hl.h_ve == pytest.approx(0.8 * 9000 * 1.204 * 1005 / 3600)
+    assert sum(hl.share().values()) == pytest.approx(1.0)
+    tb = ev.heat_loss(env_sample(thermal_bridge_du=0.05))
+    assert tb.h_tr - hl.h_tr == pytest.approx(0.05 * (1200 + 600 + 600))     # pencere hariç opak alan
+
+
+def test_monthly_need_is_h_times_degree_hours():
+    q = ev.monthly_need_kwh(1000.0, {(2025, 1): 400.0})
+    assert q[(2025, 1)] == pytest.approx(1000 * 400 * 24 / 1000)
+
+
+# ---------------------------------------------------------------- birleşik etki
+
+def test_insulation_adds_resistance_and_input_is_not_mutated():
+    e = env_sample()
+    before = ev.u_value(e["elements"][0])
+    new = ev.apply_measures(e, [{"type": "insulate", "kind": "wall", "thickness_m": 0.08, "conductivity": 0.035}])
+    assert ev.u_value(new["elements"][0]) == pytest.approx(1 / (1 / before + 0.08 / 0.035))
+    assert ev.u_value(e["elements"][0]) == pytest.approx(before)
+
+
+def test_combined_effect_is_physical_not_additive():
+    e = env_sample()
+    ms = [{"type": "insulate", "kind": "wall", "thickness_m": 0.08, "conductivity": 0.035},
+          {"type": "boiler", "eta_new": 0.95}]
+    pk = ev.evaluate_packages(e, ms, hdd_year=2000.0)
+    both = [p for p in pk if len(p.labels) == 2][0]
+    singles = [p.reduction for p in pk if len(p.labels) == 1]
+    assert both.reduction < sum(singles)                                  # verim artışı küçülen yüke uygulanır
+    assert both.reduction == pytest.approx(1 - (1 - singles[0]) * (1 - singles[1]))
+    assert both.sum_of_singles == pytest.approx(sum(singles))
+
+
+def test_insulation_thickness_for_target_and_no_invented_targets():
+    wall = {"kind": "wall", "u": 1.5}
+    d = ev.insulation_for_target(wall, 0.4, 0.035)
+    assert d == pytest.approx(0.07)                                       # 0,035·(1/0,4 − 1/1,5) = 0,064 → 7 cm
+    assert 1 / (1 / 1.5 + d / 0.035) <= 0.4
+    assert ev.insulation_for_target(wall, 2.0, 0.035) is None
+    assert ev.auto_measures(env_sample(), {}, None) == []                 # hedef girilmeden önlem uydurulmaz
+    ms = ev.auto_measures(env_sample(), {"wall": 0.5, "roof": 0.3, "window": 1.6}, 0.035, eta_new=0.95,
+                          costs={"wall": 900.0})
+    kinds = [(m["type"], m.get("kind")) for m in ms]
+    assert ("insulate", "wall") in kinds and ("insulate", "roof") in kinds and ("window", None) in kinds
+    assert ("boiler", None) in kinds and ("insulate", "floor") not in kinds
+    assert ev.measure_cost(env_sample(), ms[0]) == pytest.approx(900.0 * 1200)
+    assert ev.measure_cost(env_sample(), ms[1]) is None                   # bedel girilmedi → None
+
+
+# ---------------------------------------------------------------- kalibrasyon ve ters model
+
+def test_calibration_recovers_known_bias(dd):
+    e = env_sample()
+    hdd = ev.hdd_from_weather(dd)
+    model = ev.delivered_kwh(e, hdd)
+    measured = {k: v * 1.2 for k, v in model.items() if k[0] >= 2023 and v > 0}
+    cal = ev.calibrate(e, measured, hdd)
+    assert cal.ok and cal.ratio == pytest.approx(1.2)
+    assert cal.stats.nmbe == pytest.approx(0.2 / 1.2, rel=1e-6)
+
+
+def test_inverse_model_recovers_heat_loss_coefficient(dd):
+    e = env_sample()
+    h = ev.heat_loss(e).h_total
+    ks = sorted(k for k in dd if k[0] >= 2022)
+    y = np.array([3000 + h * dd[k][0] * 24 / 1000 / e["eta"] for k in ks])      # taban + ısıtma
+    (a, b, c), r2 = _fit(y, np.array([dd[k][0] for k in ks]), np.array([dd[k][1] for k in ks]))
+    assert ev.effective_hlc_from_slope(b, e["eta"]) == pytest.approx(h, rel=1e-6)
+
+
+def test_building_report_end_to_end(dd):
+    e = env_sample(targets={"wall": 0.5, "window": 1.6}, insulation_lambda=0.035, eta_new=0.95)
+    hdd = ev.hdd_from_weather(dd)
+    gas = {k: v for k, v in ev.delivered_kwh(e, hdd).items() if k[0] == 2025}
+    rep = ev.building_report(e, gas, dd, gas_slope=None)
+    assert rep.ok and rep.hdd_year > 0 and rep.packages
+    best = max(rep.packages, key=lambda p: p.reduction)
+    assert len(best.labels) == len(rep.measures)
+    assert ev.calibrated_saving_kwh(rep, best) == pytest.approx(rep.measured_gas_year * best.reduction)
+
+
+# ---------------------------------------------------------------- küresel maliyet (AB 244/2012 Ek I)
+
+def test_global_cost_annuity_and_residual_value():
+    a = Assumptions()
+    a.discount_rate, a.horizon_years = 0.05, 20
+    g = global_cost(1000.0, 100.0, a, component_life=None, escalation=0.0)
+    annuity = (1 - 1.05 ** -20) / 0.05
+    assert g.running == pytest.approx(100 * annuity)
+    assert g.total == pytest.approx(1000 + 100 * annuity)
+    g2 = global_cost(1000.0, 0.0, a, component_life=30)               # ömür > τ → kalıntı değer 1/3
+    assert g2.replacements == 0 and g2.residual == pytest.approx(1000 * (10 / 30) / 1.05 ** 20)
+    g3 = global_cost(1000.0, 0.0, a, component_life=15)               # 15. yılda yenileme, 10/15 kalır
+    assert g3.replacements == pytest.approx(1000 / 1.05 ** 15)
+    assert g3.residual == pytest.approx(1000 * (10 / 15) / 1.05 ** 20)
+
+
+# ---------------------------------------------------------------- çok amaçlı optimizasyon
+
+def test_pareto_front_is_non_dominated_and_contains_npv_optimum():
+    p = Project.mock()
+    k = p.kpis()
+    from edifice.engine.opportunities import unit_prices
+    prices = unit_prices(p.readings, p.year)
+    pts = pareto_packages(p.opportunities, p.building, k, prices, p.assumptions, budget=None)
+    front = [x for x in pts if x.pareto]
+    assert front
+    best_npv = max(pts, key=lambda x: x.npv)
+    assert best_npv.pareto
+    codes, fin = best_package(p.opportunities, p.building, k, prices, p.assumptions, budget=1e15)
+    if fin is not None:
+        assert fin.npv == pytest.approx(best_npv.npv)
+    max_energy = max(pts, key=lambda x: x.energy_saved_kwh)
+    assert max_energy.pareto or any(x.energy_saved_kwh == max_energy.energy_saved_kwh and x.pareto for x in pts)
+    w = weighted_best(pts, {"npv": 1.0})
+    assert w.npv == pytest.approx(best_npv.npv)
+
+
+# ---------------------------------------------------------------- hata ölçütleri
+
+def test_error_stats_definitions():
+    s = error_stats([10, 10, 10, 10], [10, 10, 10, 10])
+    assert s.cv_rmse == 0 and s.nmbe == 0 and s.mape == 0
+    s = error_stats([10, 20, 30], [12, 18, 33], p=1)
+    assert s.cv_rmse == pytest.approx(math.sqrt((4 + 4 + 9) / 2) / 20)
+    assert s.nmbe == pytest.approx((-2 + 2 - 3) / (2 * 20))
+    assert fractional_savings_uncertainty(0.1, 24, 12, 0.2) > fractional_savings_uncertainty(0.1, 24, 12, 0.4)
+    assert fractional_savings_uncertainty(0.1, 24, 12, 0.0) is None
+
+
+# ---------------------------------------------------------------- Eğitim / Doğrulama / Test
+
+def _samples(n=60):
+    types = ["Ofis", "Okul", "Konut"]
+    return [Sample(f"B{i:03d}", types[i % 3], 80 + 40 * (i % 3) + (i % 7)) for i in range(n)]
+
+
+def test_split_is_disjoint_deterministic_stratified_and_stable():
+    s = _samples()
+    asg = split({x.building_id: x.use_type for x in s})
+    assert asg == split({x.building_id: x.use_type for x in s})
+    for t in ("Ofis", "Okul", "Konut"):
+        kinds = {asg[x.building_id] for x in s if x.use_type == t}
+        assert kinds == {"train", "validation", "test"}
+    n_test = sum(v == "test" for v in asg.values())
+    assert 6 <= n_test <= 12
+    check_no_leakage(asg, [(x.building_id, None) for x in s])
+    with pytest.raises(ValueError):
+        check_no_leakage(asg, [("YOK", None)])
+    unstrat = split({x.building_id: None for x in s}, stratify=False)
+    more = split({**{x.building_id: None for x in s}, "YENİ-1": None, "YENİ-2": None}, stratify=False)
+    assert all(more[b] == unstrat[b] for b in unstrat)                    # yeni bina eski atamaları değiştirmez
+
+
+def test_baseline_never_sees_test_buildings():
+    s = _samples()
+    res = run_baseline(s)
+    assert set(res) == {"train", "validation", "test"}
+    assert res["test"].stats is not None and res["test"].n_buildings >= 2
+    asg = split({x.building_id: x.use_type for x in s})
+    train = [x for x in s if asg[x.building_id] == "train"]
+    m = MedianEUIBaseline().fit(train)
+    test = [x for x in s if asg[x.building_id] == "test"]
+    assert not {x.building_id for x in train} & {x.building_id for x in test}
+    assert evaluate(m.predict, test, "test").stats.cv_rmse == pytest.approx(res["test"].stats.cv_rmse)
+
+
+# ---------------------------------------------------------------- veri kökeni
+
+def test_provenance_separates_measured_estimated_missing():
+    p = Project.mock()
+    items = classify(p, envelope={}, has_weather=False)
+    st = {(i.group, i.name): i.status for i in items}
+    assert st[("Tüketim", "Elektrik")] == MEASURED
+    assert st[("Konum ve iklim", "Derece-gün (HDD/CDD)")] == MISSING
+    assert st[("Fizik modeli", "Bina kabuğu (U, alan, hacim, hava değişimi, verim)")] == MISSING
+    p.readings = [r for r in p.readings if r.utility != UtilityType.WATER]
+    assert {(i.group, i.name): i.status for i in classify(p)}[("Tüketim", "Su")] == MISSING
+    t = p.assumptions.default_tariffs[UtilityType.ELECTRICITY]
+    for r in p.readings:
+        if r.utility == UtilityType.ELECTRICITY:
+            r.cost = r.consumption * t
+    assert {(i.group, i.name): i.status for i in classify(p)}[("Maliyet", "Elektrik")] == ESTIMATED
+
+
+# ---------------------------------------------------------------- standart kapsamı kaydı
+
+REQUESTED = ["TS 825", "BEP", "ETKB", "52016-1", "52000-1", "6946", "50006", "IPMVP", "Guideline 14", "Standard 140",
+             "16941", "Su Verimliliği", "15459-1", "52120-1", "16798"]
+
+
+def test_every_requested_standard_and_tool_is_assessed():
+    names = " ".join(s[0] for s in STANDARDS)
+    for key in REQUESTED:
+        assert key in names, key
+    tools = " ".join(t[0] for t in TOOLS)
+    for key in ("EnergyPlus", "OpenStudio", "PVGIS", "MGM", "SciPy", "Pyomo", "pymoo", "scikit-learn"):
+        assert key in tools, key
+    for _, title, formula, std, data, mod in CALCULATIONS:
+        assert formula and std and data
+        assert (ROOT / "edifice" / mod).exists(), mod
+
+
+def test_standards_document_is_up_to_date():
+    doc = ROOT / "docs" / "STANDART_ANALIZI.md"
+    assert doc.read_text(encoding="utf-8").strip() == render_markdown().strip(), "python tools/make_docs.py çalıştırın"

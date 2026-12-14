@@ -6,9 +6,11 @@ from collections import Counter
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
 
+from .. import provenance
+from ..calc_registry import CALCULATIONS, MISSING, NA, PARTIAL, STANDARDS, TOOLS, USED
 from ..evidence import LEVELS, OFFICIAL_THRESHOLDS, SOURCES, parameter_rows
 from ..service import Project
-from .pages import _page
+from .pages import _clear_layout, _page
 from .widgets import AMBER, G, INDIGO, MUTED, RED, SUB, TEXT, Panel, badge, header, muted
 
 LEVEL_COLOR = {"birincil": G, "özet": "#5BE3B4", "ikincil": AMBER, "varsayım": RED}
@@ -47,13 +49,60 @@ def _row(title: str, value: str, level: str, note: str, srcs: list[str]) -> QFra
     return box
 
 
+STATUS_COLOR = {USED: G, PARTIAL: AMBER, MISSING: RED, NA: MUTED}
+PROV_COLOR = {provenance.MEASURED: G, provenance.ESTIMATED: AMBER, provenance.MISSING: RED}
+
+
+def _status_row(title: str, status: str, color: str, lines: list[str]) -> QFrame:
+    box = QFrame()
+    box.setObjectName("inner")
+    lay = QVBoxLayout(box)
+    lay.setContentsMargins(16, 12, 16, 12)
+    lay.setSpacing(4)
+    top = QHBoxLayout()
+    t = QLabel(title)
+    t.setWordWrap(True)
+    t.setStyleSheet("font-size: 13px; font-weight: 700; background: transparent;")
+    top.addWidget(t, 1)
+    top.addWidget(badge(status, color))
+    lay.addLayout(top)
+    for i, text in enumerate(x for x in lines if x and x != "-"):
+        n = QLabel(text)
+        n.setWordWrap(True)
+        n.setStyleSheet(f"color: {SUB if i == 0 else MUTED}; font-size: {12 if i == 0 else 11}px; background: transparent;")
+        lay.addWidget(n)
+    return box
+
+
 class MethodPage:
-    def __init__(self, project: Project):
+    def __init__(self, project: Project, store=None):
+        self.project, self.store = project, store
         self.widget, lay = _page()
         a = project.assumptions
         lay.addWidget(header("Metodoloji", "Kaynaklar ve yöntem",
                              "Her varsayımın hangi çalışmaya dayandığını ve kaynağın ne kadar doğrulandığını şeffaf biçimde gösterir. "
                              "Doğrulanamayan her şey açıkça \"Varsayım\" diye işaretlenir."))
+
+        self.prov = Panel("Veri kökeni · bu bina", "Hesaba giren her verinin ölçülen, tahmini ya da eksik olduğu")
+        inner = QVBoxLayout()
+        inner.setSpacing(6)
+        self.prov.layout().addLayout(inner)
+        self.prov.lay = inner
+        lay.addWidget(self.prov)
+        self.set_weather(None)
+
+        st = Panel("Standart ve mevzuat kapsamı", "Proje hedefindeki standartların uygulamadaki durumu (ayrıntı: docs/STANDART_ANALIZI.md)")
+        for name, status, where, gap, note in STANDARDS:
+            st.lay.addWidget(_status_row(name, status, STATUS_COLOR[status], [where, "Eksik / sonraki adım: " + gap, "Doğrulama: " + note]))
+        lay.addWidget(st)
+        tl = Panel("Yazılım ve veri altyapısı", "Değerlendirilen araçlar ve karar")
+        for name, status, note in TOOLS:
+            tl.lay.addWidget(_status_row(name, status, STATUS_COLOR[status], [note]))
+        lay.addWidget(tl)
+        cp = Panel("Hesap izlenebilirliği", "Her hesabın formülü, dayandığı standart/yöntem ve veri kaynağı")
+        for _, title, formula, std, data, mod in CALCULATIONS:
+            cp.lay.addWidget(_status_row(title, mod, INDIGO, [formula, "Standart / yöntem: " + std, "Veri: " + data]))
+        lay.addWidget(cp)
 
         rows = parameter_rows(a)
         opps = project.opportunities
@@ -114,7 +163,9 @@ class MethodPage:
             n.setWordWrap(True)
             n.setStyleSheet(f"color: {SUB}; font-size: 12px; background: transparent;")
             bl.addWidget(n)
-            link = QLabel(f'<a style="color:{INDIGO}" href="{s["url"]}">{s["url"]}</a>')
+            shown = s["url"] if len(s["url"]) <= 90 else s["url"][:87] + "…"     # uzun bağlantı sayfayı yatayda taşırmasın
+            link = QLabel(f'<a style="color:{INDIGO}" href="{s["url"]}">{shown}</a>')
+            link.setToolTip(s["url"])
             link.setOpenExternalLinks(True)
             link.setTextInteractionFlags(Qt.TextBrowserInteraction)
             link.setStyleSheet("font-size: 11px; background: transparent;")
@@ -130,7 +181,8 @@ class MethodPage:
             "gözlenmiştir (van Dronkelaar ve ark. 2016); bu yüzden finans ekranında düşük-yüksek aralığı ve duyarlılık tablosu gösterilir.",
             "Yatırım maliyetleri (₺/m²) doğrulanmış bir kaynağa dayanmaz; teklif ya da keşif bedeliyle değiştirilmelidir.",
             "Resmî Enerji Kimlik Belgesi teoriktir (standart iklim, belirli enerji hizmetleri); bu uygulama ETKB'nin önerdiği ikinci yöntemi, yani fatura/sayaç verisine dayalı ölçülmüş kıyaslamayı kullanır. İkisi birebir aynı sayıyı vermez.",
-            "Hava durumu normalizasyonu (derece-gün) ve ölçüm-doğrulama (IPMVP / ASHRAE Guideline 14) bu sürümde yoktur; yıllık karşılaştırmalar hava farkından etkilenebilir.",
+            "Hava normalizasyonu ve M&V (IPMVP Option C) derece-gün regresyonuyla yapılır; ASHRAE Guideline 14 eşikleri ve belirsizlik formülü standarttan doğrulanmamıştır.",
+            "Fizik modeli bir derece-gün yaklaşımıdır (EN ISO 6946 U-değeri + kararlı hal ısı kaybı); TS 825:2024 ya da EN ISO 52016-1 hesabı değildir ve resmî belge yerine geçmez.",
         ):
             l = QLabel("•  " + text)
             l.setWordWrap(True)
@@ -138,3 +190,16 @@ class MethodPage:
             lp.lay.addWidget(l)
         lay.addWidget(lp)
         lay.addStretch()
+
+    def set_weather(self, has_weather):
+        _clear_layout(self.prov.lay)
+        env = self.store.load_envelope(self.project.building_id) if self.store is not None else None
+        try:
+            items = provenance.classify(self.project, envelope=env, has_weather=has_weather)
+        except Exception as ex:                      # veri kökeni gösterimi sayfayı asla düşürmemeli
+            self.prov.lay.addWidget(muted(f"Veri kökeni hesaplanamadı: {ex}"))
+            return
+        cnt = provenance.summary(items)
+        self.prov.lay.addWidget(muted(" · ".join(f"{k}: {v}" for k, v in cnt.items())))
+        for it in items:
+            self.prov.lay.addWidget(_status_row(f"{it.group} · {it.name}", it.status, PROV_COLOR[it.status], [it.detail]))

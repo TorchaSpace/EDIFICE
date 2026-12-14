@@ -29,6 +29,7 @@ from .solar_page import SolarLoader, SolarPage
 from .weather_loader import WeatherLoader
 from .assistant_chat import ChatPage, ChatState, TrainingPage
 from .projects_page import ProjectsTrackerPage
+from .physics_page import OptimizationPage, PhysicsPage
 from .tabs_page import ComingSoonPage, ReportPage, TabsPage
 from .portfolio import AssistantPage, EsgPage, FinancePage, PortfolioPage, summarize
 from .settings_page import SettingsPage
@@ -39,6 +40,7 @@ from .widgets import get_style, FadeStack, Logo, NavBar, Toast, WheelGuard
 KEYWORDS = {"Genel Bakış": "özet dashboard kpi sağlık skoru enerji sınıfı", "Tüketim": "elektrik doğalgaz su fatura aylık",
             "İklim": "hava sıcaklık tahmin", "Portföy": "binalar harita liste", "Öneriler": "dönüşüm tasarruf led yalıtım",
             "Proje takibi": "gantt durum tamamlandı gerçekleşen tasarruf m&v", "Mevcut vs Hedef": "senaryo bütçe npv",
+            "Fizik modeli": "kabuk u değeri yalıtım ts 825 iso 6946 ısı kaybı kalibrasyon pencere kazan", "Optimizasyon": "pareto çok amaçlı karbon enerji su ağırlık",
             "Güneş enerjisi (GES)": "güneş solar panel pv çatı", "Birim fiyat analizi": "kwh fiyat tarife",
             "Yük profili ve tarife": "saatlik sayaç pik t1 t2 t3", "Teşvik bulucu": "hibe kredi destek",
             "Finansman karması": "kredi özkaynak", "Sohbet": "yapay zeka soru", "Karbon ve hedefler": "esg crrem emisyon",
@@ -251,7 +253,8 @@ class MainWindow(QMainWindow):
                     "Öneriler": OpportunitiesPage(project), "Mevcut vs Hedef": ScenarioPage(project, self.store),
                     "Proje takibi": ProjectsTrackerPage(project, self.store, self._projects_changed),
                     "Sohbet": ChatPage(project, self.store, self.chat_state, self._all_projects, self.run_action),
-                    "Kaynaklar ve Yöntem": MethodPage(project),
+                    "Kaynaklar ve Yöntem": MethodPage(project, self.store),
+                    "Fizik modeli": PhysicsPage(project, self.store),
                     "Ayarlar": SettingsPage(project, self.store, self._settings_saved)}
         sub = self.sub
         sub["Eğitim"] = TrainingPage(self.store, sub["Sohbet"].reload_ai)
@@ -260,7 +263,7 @@ class MainWindow(QMainWindow):
         self.report_page = ReportPage(project, self.export_report, self.export_pack, self.store)
         self.pages = [("Genel Bakış", TabsPage([("Genel Bakış", sub["Genel Bakış"]), ("Tüketim", sub["Tüketim"]), ("İklim", sub["İklim"])])),
                       ("Portföy", PortfolioPage(self.store, self.open_building, self.search.text().strip())),
-                      ("Projeler", TabsPage([("Öneriler", sub["Öneriler"]), ("Proje takibi", sub["Proje takibi"]), ("Mevcut vs Hedef", sub["Mevcut vs Hedef"])])),
+                      ("Projeler", TabsPage([("Öneriler", sub["Öneriler"]), ("Proje takibi", sub["Proje takibi"]), ("Mevcut vs Hedef", sub["Mevcut vs Hedef"]), ("Fizik modeli", sub["Fizik modeli"]), ("Optimizasyon", OptimizationPage(project))])),
                       ("Finans", TabsPage([("Portföy finansı", FinancePage(self.store, self.open_building)), ("Güneş enerjisi (GES)", sub["GES"]), ("Birim fiyat analizi", PricePage(project)), ("Yük profili ve tarife", LoadPage(project, self.store)), ("Teşvik bulucu", IncentivesPage(project, self.store)), ("Finansman karması", FinancingPage(project, self.store))])),
                       ("Ortaklar", TabsPage([("Ortaklar", PartnersPage(self.store))])),
                       ("Asistan", TabsPage([("Sohbet", sub["Sohbet"]),
@@ -560,6 +563,12 @@ class MainWindow(QMainWindow):
         tr = self.sub.get("Proje takibi")
         if tr is not None:
             tr.set_weather(dd)
+        ph = self.sub.get("Fizik modeli")
+        if ph is not None:
+            ph.set_dd(dd or {})
+        mp = self.sub.get("Kaynaklar ve Yöntem")
+        if mp is not None and hasattr(mp, "set_weather"):
+            mp.set_weather(bool(dd))
 
     def _projects_changed(self, rows):
         ov = self.sub.get("Genel Bakış")

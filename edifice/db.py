@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS equipment (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   building_id INTEGER NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,
   category TEXT, name TEXT, year_installed INTEGER, condition INTEGER, notes TEXT);
+CREATE TABLE IF NOT EXISTS envelope (
+  building_id INTEGER PRIMARY KEY REFERENCES buildings(id) ON DELETE CASCADE, data TEXT NOT NULL);
 """
 
 
@@ -373,6 +375,20 @@ class Store:
     def save_scenario(self, bid: int, codes: list[str]):
         with self.conn:
             self.conn.execute("INSERT OR REPLACE INTO scenarios VALUES (?, ?)", (bid, json.dumps(codes)))
+
+    def save_envelope(self, bid: int, env: dict):
+        """Fizik modeli girdisi (bina kabuğu, hava değişimi, verim, hedefler) JSON olarak."""
+        with self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO envelope (building_id, data) VALUES (?, ?)", (bid, json.dumps(env, ensure_ascii=False)))
+
+    def load_envelope(self, bid: int | None) -> dict:
+        if bid is None:
+            return {}
+        row = self.conn.execute("SELECT data FROM envelope WHERE building_id = ?", (bid,)).fetchone()
+        try:
+            return json.loads(row[0]) if row else {}
+        except ValueError:
+            return {}
 
     def load_scenario(self, bid: int) -> list[str]:
         row = self.conn.execute("SELECT codes FROM scenarios WHERE building_id=?", (bid,)).fetchone()

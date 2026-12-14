@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .stats import fractional_savings_uncertainty
 from .weather_norm import _fit
 
 MIN_PRE, MIN_POST = 12, 3
@@ -39,6 +40,7 @@ class MVResult:
     realization_pct: float | None = None
     significant: bool = False
     model_ok: bool = False
+    fsu: float | None = None          # kesirsel tasarruf belirsizliği (%90; formül doğrulanmadı)
 
 
 def _months(project, u):
@@ -83,6 +85,7 @@ def measure(project, dd: dict, completed: dict[str, tuple[int, int]]) -> list[MV
             res.saved_pct = res.saved_kwh / res.predicted_kwh if res.predicted_kwh else 0.0
             res.uncertainty_kwh = Z95 * rmse * math.sqrt(len(pk))
             res.significant = abs(res.saved_kwh) > res.uncertainty_kwh
+            res.fsu = fractional_savings_uncertainty(res.cv_rmse, len(yv), len(pk), res.saved_pct)
             res.expected_kwh = res.predicted_kwh * o.saving_pct
             res.realization_pct = 100 * res.saved_kwh / res.expected_kwh if res.expected_kwh else None
             res.ok = True
