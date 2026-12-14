@@ -379,3 +379,103 @@ def calibrated_saving_kwh(rep: PhysicsReport, pkg: PackageResult) -> float:
     """Paket tasarrufu, ölçülen yıllık gaz üzerinden (model yalnız göreli etkiyi verir). Ölçüm yoksa model değeri."""
     base = rep.measured_gas_year if rep.measured_gas_year > 0 else rep.model_kwh_year
     return base * pkg.reduction
+
+
+# ---------------------------------------------------------------- HIZLI KURULUM (minimum veri)
+# Kullanıcıya yalnız 5 basit soru sorulur; gerisi bina bilgisinden (alan, kat) türetilir ve faturayla kalibre edilir.
+# Her tipik değer evidence.py'de kaynağı ve düzeyiyle listelenir; "Bilmiyorum/Yok" cevaplı bileşenler ölçülen
+# doğalgazdan (ters model) ölçeklenir, böylece mutlak seviye uydurulmaz, faturadan gelir.
+
+STOREY_HEIGHT_M = 3.0                                    # varsayım
+WINDOW_RATIO = {"Az": 0.15, "Orta": 0.25, "Çok": 0.40}    # cephe içinde pencere payı, varsayım
+WINDOW_U = {"Tek cam": 4.63, "Çift cam (ısıcam)": 2.56, "Low-E çift cam": 1.80}   # Altun vd. 2020, Tablo 5 (ikincil)
+# TS 825:2008 sınır değerleri, 2. bölge (Altun vd. 2020 Tablo 1 aktarımı, ikincil): "yalıtımlı" cevabı için
+INSULATED_U = {"wall": 0.60, "roof": 0.40, "floor": 0.60}
+# Yalıtımsız ilk tahmin (faturayla kalibre edilir): 2 cm sıva + 19 cm yatay delikli tuğla (λ 0,45) + 2 cm sıva;
+# betonarme döşeme/tavan 15 cm (λ 2,5) + 5 cm şap (λ 1,4). Katman değerleri VARSAYIM.
+UNINSULATED_LAYERS = {"wall": [[0.02, 0.87], [0.19, 0.45], [0.02, 0.87]],
+                      "roof": [[0.15, 2.5], [0.05, 1.4]], "floor": [[0.15, 2.5], [0.05, 1.4]]}
+SYSTEM_ETA = {"Eski kazan (15+ yıl)": 0.75, "Standart kazan": 0.85, "Yoğuşmalı kazan": 0.95}   # mevsimsel, varsayım
+ACH_INITIAL = 0.5                                        # 1/h ilk tahmin, varsayım; faturayla kalibre edilir
+# Otomatik paket hedefleri: TS 825:2008 3. bölge sınırları (ikincil) ve Low-E cam; yalıtım λ = 0,035 (varsayım)
+QUICK_TARGETS = {"wall": 0.50, "roof": 0.30, "window": 1.80}
+QUICK_LAMBDA = 0.035
+QUICK_ETA_NEW = 0.95
+CAL_BOUNDS = (0.3, 3.0)                                  # bilinmeyen bileşen ölçek katsayısının makul aralığı
+
+QUESTIONS = {
+    "wall": ("Dış duvarda ısı yalıtımı (mantolama) var mı?", ["Bilmiyorum", "Yok", "Var"]),
+    "roof": ("Çatıda / son kat tavanında yalıtım var mı?", ["Bilmiyorum", "Yok", "Var"]),
+    "window": ("Pencereler nasıl?", ["Bilmiyorum"] + list(WINDOW_U)),
+    "system": ("Isıtma sistemi?", ["Bilmiyorum"] + list(SYSTEM_ETA)),
+    "glazing": ("Cephede pencere oranı?", list(WINDOW_RATIO)),
+}
+
+
+@dataclass
+class QuickResult:
+    env: dict
+    calibrated: bool
+    scale: float | None
+    estimated: list[str]               # tahmini (tipik/kalibre) bileşenler
+    note: str
+
+
+def _geometry(area_m2: float, floors: int) -> dict:
+    floors = max(int(floors or 1), 1)
+    foot = area_m2 / floors
+    side = math.sqrt(foot)
+    facade = 4 * side * STOREY_HEIGHT_M * floors
+    return {"footprint": foot, "facade": facade, "volume": area_m2 * STOREY_HEIGHT_M}
+
+
+def quick_envelope(area_m2: float, floors: int, answers: dict, h_eff: float | None = None) -> QuickResult:
+    """5 cevap + alan/kat -> kabuk sözlüğü. h_eff (faturadan etkin ısı kaybı, W/K) verilirse bilinmeyen/yalıtımsız
+    bileşenler ve hava değişimi, toplam H = h_eff olacak biçimde ölçeklenir."""
+    if area_m2 <= 0:
+        raise EnvelopeError("Brüt alan girilmemiş")
+    g = _geometry(area_m2, floors)
+    ratio = WINDOW_RATIO.get(answers.get("glazing") or "Orta", WINDOW_RATIO["Orta"])
+    win_area = g["facade"] * ratio
+    est: list[str] = ["Geometri (kare plan, 3 m kat yüksekliği)", "Pencere alanı"]
+    elements, unknown = [], []
+    for kind, area in (("wall", g["facade"] - win_area), ("roof", g["footprint"]), ("floor", g["footprint"])):
+        ans = answers.get(kind) if kind != "floor" else "Bilmiyorum"
+        el = {"name": KINDS[kind], "kind": kind, "area": round(area, 1), "heat_flow": DEFAULT_FLOW[kind]}
+        if ans == "Var":
+            el["u"] = INSULATED_U[kind]
+        else:
+            el["layers"] = [list(x) for x in UNINSULATED_LAYERS[kind]]
+            unknown.append(len(elements))
+            est.append(KINDS[kind])
+        elements.append(el)
+    wu = WINDOW_U.get(answers.get("window") or "")
+    elements.append({"name": "Pencere", "kind": "window", "area": round(win_area, 1), "u": wu or WINDOW_U["Çift cam (ısıcam)"]})
+    if wu is None:
+        unknown.append(len(elements) - 1)
+        est.append("Pencere U")
+    eta = SYSTEM_ETA.get(answers.get("system") or "", SYSTEM_ETA["Standart kazan"])
+    env = {"volume_m3": round(g["volume"], 0), "ach": ACH_INITIAL, "eta": eta, "elements": elements,
+           "targets": dict(QUICK_TARGETS), "insulation_lambda": QUICK_LAMBDA,
+           "eta_new": QUICK_ETA_NEW if eta < QUICK_ETA_NEW else None, "quick": dict(answers)}
+    est.append("Hava değişimi")
+    if not h_eff or h_eff <= 0:
+        return QuickResult(env, False, None, est, "Faturayla kalibre edilmedi (konum, hava verisi ve 12+ ay doğalgaz gerekir): tipik değerler kullanıldı.")
+    hl = heat_loss(env)
+    known = hl.h_tr - sum(hl.by_element[i][4] for i in unknown)
+    flexible = hl.h_total - known
+    if flexible <= 0:
+        return QuickResult(env, False, None, est, "Ölçeklenecek bilinmeyen bileşen yok.")
+    k = (h_eff - known) / flexible
+    lo, hi = CAL_BOUNDS
+    clipped = min(max(k, lo), hi)
+    for i in unknown:
+        e = elements[i]
+        e["u"] = u_value(e) * clipped
+        e.pop("layers", None)
+    env["ach"] = env["ach"] * clipped
+    c = lambda v: f"{v:.2f}".replace(".", ",")
+    note = (f"Bilinmeyen bileşenler faturadan ölçeklendi (katsayı {c(clipped)})." if k == clipped else
+            f"Fatura tipik değerlerden çok farklı (katsayı {c(k)}, {c(lo)}-{c(hi)} ile sınırlandı): doğalgazda sıcak su/pişirme olabilir "
+            "ya da cevaplar gözden geçirilmeli.")
+    return QuickResult(env, True, clipped, est, note)

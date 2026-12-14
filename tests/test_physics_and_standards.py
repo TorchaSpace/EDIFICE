@@ -333,3 +333,33 @@ def test_rainwater_and_greywater_rules():
     assert rep.total_saving_m3 == 300                                              # aynı klozet ihtiyacı paylaşılır
     with pytest.raises(ValueError):
         water.rain_yield_m3(100, 400, 1.5, 0.9)
+
+
+# ---------------------------------------------------------------- hızlı kurulum
+
+def test_quick_envelope_geometry_and_calibration():
+    ans = {"wall": "Var", "roof": "Bilmiyorum", "window": "Tek cam", "system": "Yoğuşmalı kazan", "glazing": "Orta"}
+    r = ev.quick_envelope(4800, 6, ans)
+    assert not r.calibrated and r.env["eta"] == 0.95 and r.env["eta_new"] is None
+    walls = [e for e in r.env["elements"] if e["kind"] == "wall"][0]
+    win = [e for e in r.env["elements"] if e["kind"] == "window"][0]
+    facade = 4 * math.sqrt(800) * 3.0 * 6
+    assert walls["area"] + win["area"] == pytest.approx(facade, abs=0.2) and win["area"] == pytest.approx(0.25 * facade, abs=0.1)
+    assert walls["u"] == 0.60 and win["u"] == 4.63                            # bilinen cevaplar ölçeklenmez
+    h0 = ev.heat_loss(r.env).h_total
+    rc = ev.quick_envelope(4800, 6, ans, h_eff=h0 * 0.8)
+    assert rc.calibrated and ev.heat_loss(rc.env).h_total == pytest.approx(h0 * 0.8, rel=1e-6)
+    assert [e for e in rc.env["elements"] if e["kind"] == "wall"][0]["u"] == 0.60
+    wild = ev.quick_envelope(4800, 6, ans, h_eff=h0 * 50)
+    assert wild.scale == ev.CAL_BOUNDS[1] and "sınırlandı" in wild.note
+
+
+def test_water_quick_defaults_only_need_rainfall():
+    from edifice.engine import water
+    p = Project.mock()
+    d = water.quick_defaults(p.building)
+    assert d["precip_mm"] is None and d["roof_m2"] > 0
+    rep = water.assess(d)
+    assert not rep.ok and rep.missing == ["Yıllık yağış (MGM il ortalaması)"]
+    rep = water.assess({**d, "precip_mm": 400}, measured_water_m3=p.kpis().water_m3)
+    assert rep.ok and rep.nonpotable_m3 and rep.total_saving_m3 > 0

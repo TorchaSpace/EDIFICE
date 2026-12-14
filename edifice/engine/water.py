@@ -77,6 +77,23 @@ def grey_required(kind: str, beds: int | None, construction_m2: float | None) ->
     return False, "Gri su için yönetmelik eşiği aşılmıyor."
 
 
+# Ön doldurma (kullanıcı değiştirebilir): kılavuzun örnek değerleri ve kullanım tipine göre yılda kullanım günü (varsayım)
+GUIDE_RUNOFF, GUIDE_EFFICIENCY = 0.8, 0.9          # ÇŞİDB kılavuzu örneği: eğimli pürüzlü çatı
+GUIDE_TOILET_L, GUIDE_GREY_L = 35.0, 60.0           # kılavuz temel yaklaşım: 100 kişi → 3.500 L klozet, 6.000 L gri su / gün
+DAYS_BY_USE = {"Konut": 365, "Otel": 365, "Hastane": 365, "Ofis": 250, "Okul": 180, "Ticari / AVM": 360, "Sanayi": 250, "Karma": 300}
+KIND_BY_USE = {"Otel": "Konaklama", "Ticari / AVM": "AVM", "Hastane": "Sağlık", "Okul": "Eğitim"}
+
+
+def quick_defaults(building) -> dict:
+    """Bina bilgisinden ön doldurulmuş su girdisi; yağış bilerek boş bırakılır (MGM il ortalaması kullanıcıdan)."""
+    floors = max(int(building.floors or 1), 1)
+    kind = KIND_BY_USE.get(building.use_type, "Diğer")
+    return {"roof_m2": round(building.floor_area_m2 / floors, 0) if building.floor_area_m2 else None, "precip_mm": None,
+            "runoff": GUIDE_RUNOFF, "efficiency": GUIDE_EFFICIENCY, "kind": kind.lower(), "kind_label": kind,
+            "construction_m2": building.floor_area_m2 or None, "persons": building.occupants or None,
+            "toilet_l_day": GUIDE_TOILET_L, "grey_l_day": GUIDE_GREY_L, "days_year": DAYS_BY_USE.get(building.use_type, 300)}
+
+
 def assess(w: dict, measured_water_m3: float | None = None) -> WaterReport:
     """w: roof_m2, precip_mm, runoff, efficiency, parcel_m2, public(bool), kind, beds, construction_m2,
     nonpotable_m3_year (klozet+bahçe yıllık ihtiyacı), persons, toilet_l_day (kişi başı), grey_l_day (kişi başı üretim), days_year."""
@@ -88,6 +105,9 @@ def assess(w: dict, measured_water_m3: float | None = None) -> WaterReport:
         return rep
     rep.rain_yield_m3 = rain_yield_m3(float(w["roof_m2"]), float(w["precip_mm"]), float(w["runoff"]), float(w["efficiency"]))
     rep.rain_tank_min_m3 = TANK_SHARE_RAIN * rep.rain_yield_m3
+    if not w.get("nonpotable_m3_year") and w.get("persons") and w.get("toilet_l_day") and w.get("days_year"):
+        w = {**w, "nonpotable_m3_year": float(w["persons"]) * float(w["toilet_l_day"]) * float(w["days_year"]) / 1000}
+        rep.reasons.append("İçilemez su ihtiyacı kişi × klozet suyu × gün ile tahmin edildi (bahçe sulama dahil değil).")
     if w.get("nonpotable_m3_year"):
         rep.nonpotable_m3 = float(w["nonpotable_m3_year"])
         rep.rain_saving_m3 = min(rep.rain_yield_m3, float(w["nonpotable_m3_year"]))

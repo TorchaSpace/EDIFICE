@@ -31,7 +31,7 @@ def test_physics_page_saves_and_computes_packages():
     bid = store.seed_demo()
     p = store.load_project(bid)
     page = PhysicsPage(p, store)
-    assert "Eksik girdiler" in _texts(page)                               # boşken uydurmaz, ne eksik olduğunu söyler
+    assert "5 soruyu" in _texts(page)                                      # boşken uydurmaz, hızlı kuruluma yönlendirir
     env = {"volume_m3": 9000, "ach": 0.8, "eta": 0.85, "insulation_lambda": 0.035, "eta_new": 0.95,
            "targets": {"wall": 0.5, "window": 1.6}, "costs": {"wall": 900},
            "elements": [{"name": "Duvar", "kind": "wall", "area": 1200, "layers": [[0.2, 0.5]]},
@@ -84,3 +84,22 @@ def test_water_page_saves_without_clobbering_envelope():
     ph = PhysicsPage(p, store)
     ph.save()                                                                   # fizik sekmesi kaydı su girdisini silmez
     assert store.load_envelope(bid)["water"]["roof_m2"] == 1500
+
+
+def test_quick_setup_builds_calibrated_model_from_five_answers():
+    _app()
+    store = Store(":memory:")
+    bid = store.seed_demo()
+    p = store.load_project(bid)
+    page = PhysicsPage(p, store)
+    assert not page.form.isVisible()                                         # gelişmiş form varsayılan olarak gizli
+    page.q["wall"].setCurrentText("Yok")
+    page.q["window"].setCurrentText("Tek cam")
+    page.q["system"].setCurrentText("Standart kazan")
+    page.quick_save()
+    assert store.load_envelope(bid)["quick"]["wall"] == "Yok"
+    page.set_dd(weather.monthly_degree_days(synth_daily(2014, 2025, lambda y: 0.0)))
+    txt = _texts(page)
+    assert "Hızlı kurulum" in txt and "Tahmini olanlar" in txt
+    tables = page.out.findChildren(QTableWidget)
+    assert len(tables) == 2 and tables[1].rowCount() >= 3                    # duvar, çatı, pencere, kazan paketleri

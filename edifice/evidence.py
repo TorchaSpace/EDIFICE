@@ -114,6 +114,12 @@ SOURCES: dict[str, dict] = {
         url="https://eur-lex.europa.eu/eli/reg_del/2012/244/oj/eng", level="birincil",
         note="Hesap dönemi konut ve kamu binaları için 30 yıl, ticari konut dışı binalar için 20 yıl. Kalıntı değer: ilk yatırım/yenileme bedelinin ekonomik ömre göre "
              "doğrusal amortismanı, hesap döneminin başına indirgenir; yenileme bedeli tahmini ekonomik ömre göre yapılır."),
+    "ALTUN2020": dict(
+        cite="Altun A.F., Akgül Ç.M., Akçamete A. (2020). Bina kabuğu yalıtımının ısıtma enerjisi ihtiyacı, maliyet ve karbon ayak izine etkisi: yaşam döngüsü yaklaşımı. "
+             "Gazi Üniv. Müh. Mim. Fak. Dergisi 35(1): 147-163.",
+        url="https://open.metu.edu.tr/bitstream/handle/11511/35295/index.pdf", level="birincil",
+        note="Tablo 1: TS 825:2008 sınır U değerleri (bölge 1-4): duvar 0,70/0,60/0,50/0,40; tavan 0,45/0,40/0,30/0,25; zemin 0,70/0,60/0,45/0,40; pencere 2,40. "
+             "Tablo 5: tek cam 4,63, çift cam 2,56, Low-E 1,80 W/m²K (model senaryoları). Stokta ölçülmüş U değeri vermez."),
     "IPCC2006": dict(
         cite="IPCC (2006). 2006 IPCC Guidelines for National Greenhouse Gas Inventories, Vol. 2 Energy, Ch. 2 Stationary Combustion.",
         url="https://www.ipcc-nggip.iges.or.jp/public/2006gl/pdf/2_Volume2/V2_2_Ch2_Stationary_Combustion.pdf", level="ikincil",
@@ -244,6 +250,22 @@ def parameter_rows(a) -> list[tuple]:
          "Donanım değişikliği için doğrudan veri yok; işletme önlemleri çok daha hızlı erir (SMUD: %10,5 → %8, 2 yılda)."),
         ("Finans", "Yatırım maliyetleri (₺/m²)", "Öneri kataloğunda", [], "varsayım",
          "Resmî bir yenileme birim fiyatı bulunamadı; teklif ya da keşifle değiştirin. Bağlam için paket yatırımı, 2026 yeniden inşa birim maliyetiyle (YAPI2026) oranlanır."),
+    ]
+    from .engine import envelope as ev
+    from .engine import water as wt
+    rows += [
+        ("Hızlı kurulum", "Pencere U (tek / çift / Low-E)", " / ".join(f"{u:.2f}" for u in ev.WINDOW_U.values()) + " W/m²K", ["ALTUN2020"], "ikincil",
+         "Türkiye'de bir referans bina modelindeki cam senaryoları (4 mm tek cam PVC, 16-4-16 çift cam, 12-4-12 Low-E). Stok ölçümü değildir."),
+        ("Hızlı kurulum", "'Yalıtımlı' cevabı (duvar / çatı / döşeme)", " / ".join(f"{u:.2f}" for u in ev.INSULATED_U.values()) + " W/m²K", ["ALTUN2020"], "ikincil",
+         "TS 825:2008 2. bölge sınır değerleri (makale aktarımı). Bina bölgesi ve yalıtım kalınlığı bilinmediği için yaklaşık."),
+        ("Hızlı kurulum", "Otomatik paket hedefleri (duvar / çatı / pencere)", " / ".join(f"{u:.2f}" for u in ev.QUICK_TARGETS.values()) + " W/m²K", ["ALTUN2020"], "ikincil",
+         "Duvar ve çatı TS 825:2008 3. bölge sınırı; pencere Low-E. TS 825:2024 sınırları doğrulanmadı: proje hedefi varsa Gelişmiş girdilerden değiştirin."),
+        ("Hızlı kurulum", "Yalıtımsız ilk tahmin, kazan verimi, hava değişimi, kat yüksekliği, pencere oranı",
+         f"19 cm tuğla / 15 cm betonarme · η {' / '.join(f'{x:.2f}' for x in ev.SYSTEM_ETA.values())} · n {ev.ACH_INITIAL} 1/h · {ev.STOREY_HEIGHT_M} m · %15/25/40",
+         [], "varsayım",
+         "Yalnız başlangıç noktasıdır: 'Yok/Bilmiyorum' cevaplı bileşenler ve hava değişimi ölçülen doğalgazdan (ters model) ölçeklenir. Kalibrasyon yoksa sonuç yön göstericidir."),
+        ("Su", "Akış katsayısı e, arıtma verimi η, kişi başı klozet / gri su", f"{wt.GUIDE_RUNOFF} · {wt.GUIDE_EFFICIENCY} · {wt.GUIDE_TOILET_L:.0f} / {wt.GUIDE_GREY_L:.0f} L/gün",
+         ["CSB_YAGMUR"], "birincil", "Kılavuzun örnek değerleri (eğimli pürüzlü çatı; 100 kişilik temel yaklaşım). Çatı türüne göre TS 825 değil TS EN 16941-1 Çizelge 2 geçerlidir."),
     ]
     return [(g, n, re.sub(r"(?<=\d)\.(?=\d)", ",", v), s, l, note) for g, n, v, s, l, note in rows]
 

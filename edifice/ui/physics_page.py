@@ -66,10 +66,38 @@ class PhysicsPage:
         self.env = store.load_envelope(project.building_id) if store is not None else {}
         self.widget, lay = _page()
         lay.addWidget(header("Projeler", "Fizik modeli: bina kabuğu ve dönüşüm paketleri",
-                             "Kabuk elemanlarından U-değeri (EN ISO 6946 ilkesi) ve ısı kayıp katsayısı hesaplanır; aylık ısıtma ihtiyacı derece-gün "
-                             "yaklaşımıyla bulunur ve ölçülen doğalgazla karşılaştırılır. Önlemlerin birleşik etkisi fizikten hesaplanır (toplanmaz). "
-                             "Varsayılan değer UYDURULMAZ: eksik girdi varsa ne eksik olduğu yazılır. Bu TS 825 / EN ISO 52016-1 hesabı değildir."))
-        form = Panel("Girdiler", "Saha etüdü ya da proje belgelerinden")
+                             "5 soruyu cevaplayın; duvar, çatı ve pencere alanları bina bilgisinden, ısı kaybı faturadan otomatik bulunur. "
+                             "Önlemlerin birleşik etkisi fizikten hesaplanır, tasarruf ölçülen doğalgaza uygulanır. "
+                             "Proje/etüt verisi varsa 'Gelişmiş girdiler'den ayrıntı girilebilir. Bu TS 825 / EN ISO 52016-1 hesabı değildir."))
+        quick = Panel("Hızlı kurulum", "Bilmediğiniz soruya 'Bilmiyorum' deyin: o bileşen faturadan tahmin edilir")
+        qg = QGridLayout()
+        qg.setHorizontalSpacing(14)
+        qg.setVerticalSpacing(10)
+        self.q = {}
+        prev = self.env.get("quick") or {}
+        for i, (key, (label, options)) in enumerate(ev.QUESTIONS.items()):
+            cb = QComboBox()
+            cb.addItems(options)
+            cb.setCurrentText(prev.get(key) or ("Orta" if key == "glazing" else "Bilmiyorum"))
+            cb.setMinimumHeight(40)
+            self.q[key] = cb
+            qg.addWidget(field(label, cb), i // 3, i % 3)
+        quick.lay.addLayout(qg)
+        qbar = QHBoxLayout()
+        self.adv_btn = QPushButton("Gelişmiş girdiler ▾")
+        self.adv_btn.setObjectName("export")
+        self.adv_btn.setCursor(Qt.PointingHandCursor)
+        qbar.addWidget(self.adv_btn)
+        qbar.addStretch()
+        go = QPushButton("Otomatik oluştur ve hesapla")
+        go.setObjectName("primary")
+        go.setCursor(Qt.PointingHandCursor)
+        go.clicked.connect(self.quick_save)
+        qbar.addWidget(go)
+        quick.lay.addLayout(qbar)
+        lay.addWidget(quick)
+        form = Panel("Gelişmiş girdiler", "Saha etüdü ya da proje belgelerinden (isteğe bağlı; kaydedilince hızlı kurulumun yerine geçer)")
+        self.form = form
         g = QGridLayout()
         g.setHorizontalSpacing(14)
         g.setVerticalSpacing(10)
@@ -142,6 +170,8 @@ class PhysicsPage:
         self.msg = muted("")
         form.lay.addWidget(self.msg)
         lay.addWidget(form)
+        form.setVisible(bool(self.env.get("elements")) and not self.env.get("quick"))
+        self.adv_btn.clicked.connect(lambda: form.setVisible(not form.isVisible()))
         self.out = _body(Panel("Sonuçlar", "Model, ölçümle karşılaştırma ve otomatik dönüşüm paketleri"))
         lay.addWidget(self.out)
         lay.addStretch()
@@ -187,6 +217,16 @@ class PhysicsPage:
                                                     ("boiler", self.c_boiler), ("airtight", self.c_air)) if s.value() > 0}}
         return env, errs
 
+    def quick_save(self):
+        env = {"quick": {k: cb.currentText() for k, cb in self.q.items()}}
+        if self.env.get("water"):
+            env["water"] = self.env["water"]
+        self.env = env
+        if self.store is not None and self.project.building_id is not None:
+            self.store.save_envelope(self.project.building_id, env)
+        self.msg.setText("")
+        self.render()
+
     def save(self):
         env, errs = self.read_env()
         if errs:
@@ -208,6 +248,20 @@ class PhysicsPage:
     def _gas(self) -> dict:
         return {(r.year, r.month): r.consumption for r in self.project.readings if r.utility == UtilityType.GAS and r.consumption > 0}
 
+    def effective_env(self, slope: float | None) -> tuple[dict, "ev.QuickResult | None"]:
+        """Hızlı kurulum cevapları varsa kabuğu bina bilgisinden üretir ve faturayla kalibre eder; yoksa kayıtlı kabuk."""
+        quick = self.env.get("quick")
+        if not quick:
+            return self.env, None
+        b = self.project.building
+        eta = ev.SYSTEM_ETA.get(quick.get("system") or "", ev.SYSTEM_ETA["Standart kazan"])
+        h_eff = ev.effective_hlc_from_slope(slope, eta) if slope else None
+        try:
+            qr = ev.quick_envelope(b.floor_area_m2, b.floors, quick, h_eff)
+        except ev.EnvelopeError:
+            return {}, None
+        return qr.env, qr
+
     def render(self):
         _clear_layout(self.out.lay)
         slope = None
@@ -215,7 +269,14 @@ class PhysicsPage:
             from ..engine.weather_norm import fit_models
             m = fit_models(self.project, self.dd).get(UtilityType.GAS)
             slope = m[1] if m else None
-        rep = ev.building_report(self.env, self._gas(), self.dd, slope)
+        env, qr = self.effective_env(slope)
+        if not env:
+            self.out.lay.addWidget(muted("Başlamak için yukarıdaki 5 soruyu cevaplayıp 'Otomatik oluştur ve hesapla'ya basın."))
+            return
+        if qr is not None:
+            self.out.lay.addWidget(muted(f"Hızlı kurulum: {qr.note} Tahmini olanlar: {', '.join(qr.estimated)}. "
+                                         "Tipik değerler ve kaynakları Raporlar > Kaynaklar ve Yöntem'de."))
+        rep = ev.building_report(env, self._gas(), self.dd, slope)
         if rep.missing and rep.loss is None:
             self.out.lay.addWidget(muted("Eksik girdiler: " + "; ".join(rep.missing)))
             if slope:
@@ -251,14 +312,15 @@ class PhysicsPage:
         price = unit_prices(self.project.readings, self.project.year).get(UtilityType.GAS, 0.0) if self.project.readings else 0.0
         ef = self.project.assumptions.emission_factor_kg_per_kwh[UtilityType.GAS]
         pk = sorted(rep.packages, key=lambda p: -p.reduction)
-        t2 = _table(["Paket", "Isıtma yakıtı azalması", "Tek tek toplamı", "Tasarruf (MWh/yıl)", "CO2e (t/yıl)", "CAPEX (₺)", "Basit geri ödeme"])
+        t2 = _table(["Paket", "Azalma", "Tek tek toplam", "MWh/yıl", "₺/yıl", "tCO2e/yıl", "CAPEX (₺)", "Geri ödeme"])
         t2.setRowCount(len(pk))
         for i, p in enumerate(pk):
             kwh = ev.calibrated_saving_kwh(rep, p)
             pay = (p.capex / (kwh * price)) if (p.capex and kwh > 0 and price > 0) else None
             _set_row(t2, i, [" + ".join(p.labels), f"%{fmt(p.reduction * 100, 1)}",
                              f"%{fmt(p.sum_of_singles * 100, 1)}" if p.sum_of_singles is not None else "—",
-                             fmt(kwh / 1000, 1), fmt(kwh * ef / 1000, 1), fmt(p.capex, 0) if p.capex is not None else "bedel yok",
+                             fmt(kwh / 1000, 1), fmt(kwh * price, 0) if price else "—", fmt(kwh * ef / 1000, 1),
+                             fmt(p.capex, 0) if p.capex is not None else "teklif girin",
                              f"{pay:.1f} yıl".replace(".", ",") if pay else "—"], colors={1: G}, mono_from=1)
         _fit_height(t2, min(len(pk), 16))
         self.out.lay.addWidget(muted("Birleşik paketlerde 'Tek tek toplamı' sütunu, etkileri basitçe toplamanın ne kadar abartacağını gösterir. "
@@ -328,12 +390,12 @@ class WaterPage:
     def __init__(self, project, store):
         self.project, self.store = project, store
         stored = store.load_envelope(project.building_id) if store is not None else {}
-        w = stored.get("water") or {}
+        w = stored.get("water") or wt.quick_defaults(project.building)
         self.widget, lay = _page()
         lay.addWidget(header("Projeler", "Su geri kazanımı: yağmur suyu ve gri su",
                              "ÇŞİDB Yağmur Suyu ve Gri Su Sistemleri Kılavuzu (TS EN 16941-1/-2): yıllık verim = çatı alanı × yağış × akış katsayısı × verim; "
                              "depo ≥ verimin %6'sı. Zorunluluk Planlı Alanlar İmar Yönetmeliği 57/A(5)'e göre kontrol edilir (yalnız yeni yapılarda aranır). "
-                             "Katsayılar ve yağış sizin girdinizdir; uydurulmaz."))
+                             "Alanlar ve kişi sayısı bina bilgisinden, katsayılar kılavuz örneğinden ön doldurulur; yalnız YILLIK YAĞIŞI girmeniz yeterli."))
         form = Panel("Girdiler")
         g = QGridLayout()
         g.setHorizontalSpacing(14)

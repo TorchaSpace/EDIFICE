@@ -36,6 +36,11 @@ Bu dosya `edifice/evidence.py` kaydından üretilir (`python tools/make_docs.py`
 | Finans | Analiz süresi | 20 yıl | Kaynak okundu | EU244 | AB 244/2012: ticari konut dışı binalar için 20 yıl, konut ve kamu binaları için 30 yıl. |
 | Finans | Tasarruf kaybı | %0,5/yıl | İkincil aktarım | PERSISTENCE | Donanım değişikliği için doğrudan veri yok; işletme önlemleri çok daha hızlı erir (SMUD: %10,5 → %8, 2 yılda). |
 | Finans | Yatırım maliyetleri (₺/m²) | Öneri kataloğunda | Varsayım | - | Resmî bir yenileme birim fiyatı bulunamadı; teklif ya da keşifle değiştirin. Bağlam için paket yatırımı, 2026 yeniden inşa birim maliyetiyle (YAPI2026) oranlanır. |
+| Hızlı kurulum | Pencere U (tek / çift / Low-E) | 4,63 / 2,56 / 1,80 W/m²K | İkincil aktarım | ALTUN2020 | Türkiye'de bir referans bina modelindeki cam senaryoları (4 mm tek cam PVC, 16-4-16 çift cam, 12-4-12 Low-E). Stok ölçümü değildir. |
+| Hızlı kurulum | 'Yalıtımlı' cevabı (duvar / çatı / döşeme) | 0,60 / 0,40 / 0,60 W/m²K | İkincil aktarım | ALTUN2020 | TS 825:2008 2. bölge sınır değerleri (makale aktarımı). Bina bölgesi ve yalıtım kalınlığı bilinmediği için yaklaşık. |
+| Hızlı kurulum | Otomatik paket hedefleri (duvar / çatı / pencere) | 0,50 / 0,30 / 1,80 W/m²K | İkincil aktarım | ALTUN2020 | Duvar ve çatı TS 825:2008 3. bölge sınırı; pencere Low-E. TS 825:2024 sınırları doğrulanmadı: proje hedefi varsa Gelişmiş girdilerden değiştirin. |
+| Hızlı kurulum | Yalıtımsız ilk tahmin, kazan verimi, hava değişimi, kat yüksekliği, pencere oranı | 19 cm tuğla / 15 cm betonarme · η 0,75 / 0,85 / 0,95 · n 0,5 1/h · 3,0 m · %15/25/40 | Varsayım | - | Yalnız başlangıç noktasıdır: 'Yok/Bilmiyorum' cevaplı bileşenler ve hava değişimi ölçülen doğalgazdan (ters model) ölçeklenir. Kalibrasyon yoksa sonuç yön göstericidir. |
+| Su | Akış katsayısı e, arıtma verimi η, kişi başı klozet / gri su | 0,8 · 0,9 · 35 / 60 L/gün | Kaynak okundu | CSB_YAGMUR | Kılavuzun örnek değerleri (eğimli pürüzlü çatı; 100 kişilik temel yaklaşım). Çatı türüne göre TS 825 değil TS EN 16941-1 Çizelge 2 geçerlidir. |
 
 ## Dönüşüm önerileri: tasarruf aralıkları
 
@@ -208,6 +213,14 @@ Commission Delegated Regulation (EU) No 244/2012, Annex I 4.2 (hesap dönemi, ka
 Hesap dönemi konut ve kamu binaları için 30 yıl, ticari konut dışı binalar için 20 yıl. Kalıntı değer: ilk yatırım/yenileme bedelinin ekonomik ömre göre doğrusal amortismanı, hesap döneminin başına indirgenir; yenileme bedeli tahmini ekonomik ömre göre yapılır.
 
 https://eur-lex.europa.eu/eli/reg_del/2012/244/oj/eng
+
+### ALTUN2020 (Kaynak okundu)
+
+Altun A.F., Akgül Ç.M., Akçamete A. (2020). Bina kabuğu yalıtımının ısıtma enerjisi ihtiyacı, maliyet ve karbon ayak izine etkisi: yaşam döngüsü yaklaşımı. Gazi Üniv. Müh. Mim. Fak. Dergisi 35(1): 147-163.
+
+Tablo 1: TS 825:2008 sınır U değerleri (bölge 1-4): duvar 0,70/0,60/0,50/0,40; tavan 0,45/0,40/0,30/0,25; zemin 0,70/0,60/0,45/0,40; pencere 2,40. Tablo 5: tek cam 4,63, çift cam 2,56, Low-E 1,80 W/m²K (model senaryoları). Stokta ölçülmüş U değeri vermez.
+
+https://open.metu.edu.tr/bitstream/handle/11511/35295/index.pdf
 
 ### IPCC2006 (İkincil aktarım)
 
