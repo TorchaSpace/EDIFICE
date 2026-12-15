@@ -258,6 +258,31 @@ def test_dialog_and_main_window_flow(tmp_path, monkeypatch):
     demo_p = store.load_project(demo)
     assert any(r.year == 2023 and r.utility == UtilityType.GAS for r in demo_p.readings)
 
+    # eşleştirmeler hatırlandı: aynı dosya tekrar gelince iki satır da doğru binaya önerilir
+    assert {b for b in store.load_aliases().values()} == {names["A Blok"], demo}
+    seen = {}
+
+    class Again(meter_dialog.MeterImportDialog):
+        def exec(self):
+            seen.update({s.name: w_["target"].currentData() for s, w_ in zip(self.series, self.widgets)})
+            return QDialog.Rejected
+    monkeypatch.setattr(meter_dialog, "MeterImportDialog", Again)
+    w.import_meter_tables([str(p)])
+    assert sorted(seen.values()) == sorted([names["A Blok"], demo])
+    store.delete_building(names["A Blok"])                        # silinen binanın eşleştirmesi de gider
+    assert set(store.load_aliases().values()) == {demo}
+
+
+def test_name_key_and_suggestions():
+    from edifice.meter_import import name_key, suggest_building
+    assert name_key("12.LAB BİNASI 2023") == name_key("12. lab binası")
+    bl = [(1, "12. Lab"), (2, "Misafirhane A Blok"), (3, "Misafirhane B Blok"), (4, "Merkez"), (5, "MERKEZ")]
+    assert suggest_building("12.LAB BİNASI", bl, {}) == (1, "aynı ad")
+    assert suggest_building("MİSAFİRHANE A BLOK", bl, {})[0] == 2
+    assert suggest_building("Merkez", bl, {}) == (None, "")             # iki aday: öneri yok
+    assert suggest_building("8. ATÖLYE", bl, {name_key("8. Atölye"): 3}) == (3, "hatırlanan eşleştirme")
+    assert suggest_building("8. ATÖLYE", bl, {name_key("8. Atölye"): 99}) == (None, "")   # silinmiş bina
+
 
 def test_partial_year_filled_or_rejected(tmp_path):
     p = tmp_path / "x 01.03.2026-01.05.2026.xlsx"

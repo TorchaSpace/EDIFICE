@@ -35,6 +35,7 @@ Bu dosya `edifice/evidence.py` kaydından üretilir (`python tools/make_docs.py`
 | Finans | Enerji fiyat artışı | %3,0 (reel) | Varsayım | - | Kaynak yok; duyarlılık tablosunda %0 senaryosu var. |
 | Finans | Analiz süresi | 20 yıl | Kaynak okundu | EU244 | AB 244/2012: ticari konut dışı binalar için 20 yıl, konut ve kamu binaları için 30 yıl. |
 | Finans | Tasarruf kaybı | %0,5/yıl | İkincil aktarım | PERSISTENCE | Donanım değişikliği için doğrudan veri yok; işletme önlemleri çok daha hızlı erir (SMUD: %10,5 → %8, 2 yılda). |
+| Finans | Monte Carlo belirsizlik dağılımları | üçgen tasarruf aralığı, CAPEX ×0,85–1,30, iskonto ±2 puan, fiyat artışı 0–2× | Varsayım | - | Kârlı olma olasılığı ve P10/P50/P90 bu dağılımlardan çıkar (engine/montecarlo.py); önlemler bağımsız sayılır. Biçimler kaynaktan değil, belirsizliği göstermek için seçildi. |
 | Finans | Yatırım maliyetleri (₺/m²) | Öneri kataloğunda | Varsayım | - | Resmî bir yenileme birim fiyatı bulunamadı; teklif ya da keşifle değiştirin. Bağlam için paket yatırımı, 2026 yeniden inşa birim maliyetiyle (YAPI2026) oranlanır. |
 | Hızlı kurulum | Pencere U (tek / çift / Low-E) | 4,63 / 2,56 / 1,80 W/m²K | İkincil aktarım | ALTUN2020 | Türkiye'de bir referans bina modelindeki cam senaryoları (4 mm tek cam PVC, 16-4-16 çift cam, 12-4-12 Low-E). Stok ölçümü değildir. |
 | Hızlı kurulum | 'Yalıtımlı' cevabı (duvar / çatı / döşeme) | 0,60 / 0,40 / 0,60 W/m²K | İkincil aktarım | ALTUN2020 | TS 825:2008 2. bölge sınır değerleri (makale aktarımı). Bina bölgesi ve yalıtım kalınlığı bilinmediği için yaklaşık. |

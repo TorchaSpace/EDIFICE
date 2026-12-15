@@ -204,6 +204,13 @@ def build_pdf(project: Project, codes: list[str], path: str) -> str:
                f"NPV {fmt(fin.npv / 1e6, 2)} M ₺ (aralık {fmt(lo_f.npv / 1e6, 2)}–{fmt(hi_f.npv / 1e6, 2)})   ·   IRR {irr}   ·   "
                f"{a.horizon_years} yıl net kazanç {fmt(fin.total_net / 1e6, 2)} M ₺   (reel, iskonto %{fmt(a.discount_rate * 100, 0)})",
                8.2, INK, QFont.DemiBold)
+        from ..engine.montecarlo import simulate
+        mc = simulate(project, codes)
+        if mc is not None:
+            c.text(MARGIN, by + 88, cw, 14,
+                   f"Belirsizlik (Monte Carlo, {mc.n} senaryo): kârlı olma olasılığı %{fmt(mc.prob_positive * 100, 0)}   ·   "
+                   f"NPV P10–P90 {fmt(mc.npv_p10 / 1e6, 2)} – {fmt(mc.npv_p90 / 1e6, 2)} M ₺   ·   en etkili girdi: {mc.tornado[0].name}",
+                   7.6, MUTED)
 
     # ---- alt bilgi
     p.setPen(QPen(QColor(LINE), 0.8))

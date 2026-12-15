@@ -42,6 +42,8 @@ class TemporalResult:
     note: str = ""
     coef: tuple = ()                # (a, b, c)
     r2: float = 0.0
+    step: object = None             # en son basamak (engine.changepoint.Step) | None
+    steps: list = field(default_factory=list)
     scores: list[SplitScore] = field(default_factory=list)
 
 
@@ -90,6 +92,14 @@ def temporal(project, dd: dict) -> list[TemporalResult]:
         else:
             res.note = (f"Son yılda model {'altında' if test.stats.nmbe > 0 else 'üstünde'} kaldı (NMBE {test.stats.nmbe:+.0%}): "
                         "tüketimde hava dışı bir değişim var (yeni bina/yük, işletme değişikliği ya da tasarruf).")
+        from .engine.changepoint import detect_steps
+        allp = [(y, p[0], p[1], p[2], p[3]) for y in years for p in pts[y]]
+        res.steps = detect_steps(allp)
+        res.step = res.steps[-1] if res.steps else None
+        if res.steps:
+            parts = ", ".join(f"{st_.month:02d}.{st_.year} itibarıyla {'+' if st_.pct > 0 else '−'}%{abs(st_.pct) * 100:.0f}" for st_ in res.steps)
+            res.note += (f" Hava dışı kalıcı değişim: {parts} (basamaklarla model R² {res.steps[0].r2_before:.2f} → "
+                         f"{max(st_.r2_after for st_ in res.steps):.2f}). Neden olabilir: yeni bina/yük, işletme değişikliği, sayaç değişimi ya da tasarruf projesi.")
         out.append(res)
     return out
 

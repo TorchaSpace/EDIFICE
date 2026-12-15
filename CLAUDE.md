@@ -148,3 +148,8 @@ Statik analiz (pyflakes; kullanılmayan importlar temizlendi), eski veritabanı 
 
 ## Bağımsız sınama (eklendi, 2026-12-15)
 `tests/test_independent_check.py`: motor sonuçları motor kodu kullanılmadan başka yoldan yeniden hesaplanır (NPV kapalı form, IRR polinom kökü, geri ödeme, küresel maliyet elle, U/H elle, derece-gün analitik, kaba kuvvet NNLS, pandas KPI/hata ölçütleri, NormalDist yüzdelik, sınıf sınırları, M&V bilinen tasarruf). Bulunan ve düzeltilen: `weather_norm._fit` iki eğim birden negatifken ikisini atıyordu (tam NNLS değildi), `normal_year` 10 yerine 11 yıl ortalıyordu, M&V serbestlik derecesi atılan parametreleri saymıyordu.
+
+## Belirsizlik, basamak tespiti, ad eşleştirme (eklendi, 2026-12-15)
+- **Monte Carlo** (`engine/montecarlo.py`, Senaryo > Finans paneli "Belirsizlik analizi", PDF satırı): her önlemin tasarruf aralığı (üçgen, bağımsız), CAPEX ×0,85–1,30, iskonto ±2 puan, fiyat artışı 0–2×, tasarruf kaybı birlikte 4000 kez örneklenir → kârlı olma olasılığı P(NPV>0), P10/P50/P90 NPV ve geri ödeme, tornado (girdi P10/P90'dayken NPV). Çekirdek `finance.analyze` ile birebir (test). Tohum paket kodlarından: aynı paket aynı sonuç. Dağılımlar VARSAYIM (evidence.py).
+- **Basamak tespiti** (`engine/changepoint.py`, `model_check.temporal` notu): a + b·HDD + c·CDD + Σ basamak; ileri seçimle en çok 3 basamak, F ≥ 12 ve |%| ≥ 5 (varsayım). Neden söylemez.
+- **Ad eşleştirme** (`name_aliases` tablosu, `meter_import.name_key/suggest_building`): sayaç tablosu içe aktarılınca seri adı → bina eşleştirmesi saklanır; sonraki içe aktarmada hatırlanan eşleştirme, yoksa dolgu sözcüksüz ad eşitliği (tek aday varsa) önerilir. Ayarlar > Bina adı eşleştirmeleri'nden silinir. Bina silinince eşleştirmesi de gider.

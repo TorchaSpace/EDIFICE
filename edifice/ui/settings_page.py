@@ -213,6 +213,51 @@ class SettingsPage:
         sp.lay.addLayout(brow)
         lay.addWidget(sp)
 
+        from PySide6.QtWidgets import QTableWidgetItem
+        ap = Panel("Bina adı eşleştirmeleri", "Kurum sayaç tablolarında aynı bina farklı adlarla geçebilir (ör. numara ile ad). "
+                   "İçe aktarmada yaptığınız eşleştirmeler burada saklanır ve sonraki dosyalarda otomatik önerilir.")
+        self.alias_table = QTableWidget(0, 2)
+        self.alias_table.setHorizontalHeaderLabels(["Dosyadaki ad", "Bina"])
+        self.alias_table.horizontalHeader().setStretchLastSection(True)
+        self.alias_table.verticalHeader().setVisible(False)
+        self.alias_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.alias_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.alias_table.setMaximumHeight(220)
+
+        def _fill_aliases():
+            rows = self.store.list_aliases()
+            self.alias_table.setRowCount(len(rows))
+            for i, (lbl, bname, key) in enumerate(rows):
+                it = QTableWidgetItem(lbl)
+                it.setData(Qt.UserRole, key)
+                self.alias_table.setItem(i, 0, it)
+                self.alias_table.setItem(i, 1, QTableWidgetItem(bname))
+            self.alias_empty.setVisible(not rows)
+        self.alias_empty = QLabel("Henüz eşleştirme yok. Bina Ekle > Kurum sayaç tabloları ile içe aktarınca oluşur.")
+        self.alias_empty.setStyleSheet(f"color: {SUB}; background: transparent;")
+
+        def _del_sel():
+            for idx in {i.row() for i in self.alias_table.selectedIndexes()}:
+                self.store.delete_alias(self.alias_table.item(idx, 0).data(Qt.UserRole))
+            _fill_aliases()
+
+        def _del_all():
+            self.store.delete_alias(None)
+            _fill_aliases()
+        arow = QHBoxLayout()
+        b1, b2 = QPushButton("Seçileni sil"), QPushButton("Hepsini temizle")
+        b1.clicked.connect(_del_sel)
+        b2.clicked.connect(_del_all)
+        arow.addWidget(b1)
+        arow.addWidget(b2)
+        arow.addStretch()
+        ap.lay.addWidget(self.alias_empty)
+        ap.lay.addWidget(self.alias_table)
+        ap.lay.addLayout(arow)
+        _fill_aliases()
+        self._fill_aliases = _fill_aliases
+        lay.addWidget(ap)
+
         from PySide6.QtWidgets import QComboBox
         from .weather_loader import SOURCES
         wp = Panel("Hava verisi kaynağı", "Hava düzeltmesi, M&V ve fizik modeli geçmiş hava verisi kullanır. Open-Meteo yeniden analizdir ve "

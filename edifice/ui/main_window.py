@@ -363,12 +363,22 @@ class MainWindow(QMainWindow):
             box.setInformativeText("•  " + "\n•  ".join(res.warnings[:10] or ["Dosyalar boş görünüyor."]))
             box.exec()
             return
-        dlg = MeterImportDialog(self, res, self.store.list_buildings(), self.project.assumptions.default_tariffs)
+        dlg = MeterImportDialog(self, res, self.store.list_buildings(), self.project.assumptions.default_tariffs,
+                                self.store.load_aliases())
         if dlg.exec() != MeterImportDialog.Accepted or dlg.plan is None:
             return
         plan, last = dlg.plan, None
+        new_ids = {}
         for b, readings in plan.new:
             last = self.store.save_building(b, readings, [])
+            new_ids[b.name.strip()] = last
+        from ..meter_import import name_key
+        pairs = []                                   # eşleştirmeleri hatırla: bir dahaki içe aktarmada otomatik önerilir
+        for s_, a in zip(dlg.series, dlg.assignments()):
+            bid = a.target if a.target is not None else new_ids.get(a.name.strip())
+            if a.include and bid is not None and name_key(s_.name):
+                pairs.append((name_key(s_.name), s_.name, bid))
+        self.store.save_aliases(pairs)
         for bid, readings in plan.updates.items():
             p = self.store.load_project(bid)
             merged, _, _ = merge_readings(p.readings, readings)

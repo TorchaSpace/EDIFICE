@@ -251,6 +251,8 @@ def parameter_rows(a) -> list[tuple]:
          "AB 244/2012: ticari konut dışı binalar için 20 yıl, konut ve kamu binaları için 30 yıl."),
         ("Finans", "Tasarruf kaybı", f"%{a.savings_degradation * 100:.1f}/yıl", ["PERSISTENCE"], "ikincil",
          "Donanım değişikliği için doğrudan veri yok; işletme önlemleri çok daha hızlı erir (SMUD: %10,5 → %8, 2 yılda)."),
+        ("Finans", "Monte Carlo belirsizlik dağılımları", "üçgen tasarruf aralığı, CAPEX ×0,85–1,30, iskonto ±2 puan, fiyat artışı 0–2×", [], "varsayım",
+         "Kârlı olma olasılığı ve P10/P50/P90 bu dağılımlardan çıkar (engine/montecarlo.py); önlemler bağımsız sayılır. Biçimler kaynaktan değil, belirsizliği göstermek için seçildi."),
         ("Finans", "Yatırım maliyetleri (₺/m²)", "Öneri kataloğunda", [], "varsayım",
          "Resmî bir yenileme birim fiyatı bulunamadı; teklif ya da keşifle değiştirin. Bağlam için paket yatırımı, 2026 yeniden inşa birim maliyetiyle (YAPI2026) oranlanır."),
     ]

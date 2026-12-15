@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QDoubleSpi
                                QLineEdit, QPlainTextEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
-from ..meter_import import Assignment, build_plan, guess_use_type
+from ..meter_import import Assignment, build_plan, guess_use_type, suggest_building
 from ..models import UtilityType
 from ..validation import USE_TYPES
 from .dropdown import PremiumCombo
@@ -22,7 +22,8 @@ COLS = ["", "Seri (dosyadaki ad)", "Tür", "Dönem", "Toplam", "Ay", "Tutar", "H
 class MeterImportDialog(QDialog):
     """series: MeterImport.series; buildings: [(id, ad)] mevcut binalar."""
 
-    def __init__(self, parent, result, buildings: list[tuple[int, str]], tariffs: dict):
+    def __init__(self, parent, result, buildings: list[tuple[int, str]], tariffs: dict, aliases: dict | None = None):
+        self.aliases = aliases or {}
         super().__init__(parent)
         self.setWindowTitle("Kurum sayaç tablolarından bina ekle")
         self.resize(1320, 820)
@@ -127,6 +128,10 @@ class MeterImportDialog(QDialog):
         for bid, bname in self.buildings:
             target.addItem(f"→ {bname}", bid)
         t.setCellWidget(i, 7, target)
+        sug, why = suggest_building(s.name, self.buildings, self.aliases)
+        if sug is not None:
+            target.setCurrentIndex(max(0, target.findData(sug)))
+            target.setToolTip(f"Önerildi: {why}. Değiştirebilirsiniz.")
         bname = QLineEdit(s.name.title() if s.name.isupper() else s.name)
         t.setCellWidget(i, 8, bname)
         use = PremiumCombo()
@@ -148,6 +153,7 @@ class MeterImportDialog(QDialog):
             for k in ("name", "use", "area", "floors"):
                 w[k].setEnabled(new)
         target.currentIndexChanged.connect(on_target)
+        on_target()
         self.widgets.append(w)
 
     def assignments(self) -> list[Assignment]:

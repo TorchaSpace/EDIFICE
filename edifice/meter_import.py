@@ -650,3 +650,34 @@ def build_plan(series: list[MeterSeries], assigns: list[Assignment], tariffs: di
     # aynı mesajı tekrar etme
     plan.conflicts = list(dict.fromkeys(plan.conflicts))
     return plan
+
+
+# ---- bina adı eşleştirme ---------------------------------------------------------------------------------------
+_FILLER = re.compile(r"\b(binasi|bina|binalari)\b")
+
+
+def name_key(text: str) -> str:
+    """Eşleştirme anahtarı: Türkçe karakter/büyük-küçük harf/noktalama ve yıl farkı yok sayılır ("12.LAB BİNASI 2023" = "12. lab binası")."""
+    t = norm(clean_name(text))
+    t = re.sub(r"[^\w]+", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _core(text: str) -> str:
+    return re.sub(r"\s+", " ", _FILLER.sub(" ", name_key(text))).strip()
+
+
+def suggest_building(series_name: str, buildings: list[tuple[int, str]], aliases: dict[str, int]) -> tuple[int | None, str]:
+    """Seri için bina önerisi: (building_id | None, neden). Önce hatırlanan eşleştirme, sonra ad eşitliği
+    (dolgu sözcükleri atılmış: "binası", "blok" …). Belirsizse (birden çok aday) öneri yapılmaz."""
+    ids = {bid for bid, _ in buildings}
+    k = name_key(series_name)
+    if aliases.get(k) in ids:
+        return aliases[k], "hatırlanan eşleştirme"
+    core = _core(series_name)
+    if not core:
+        return None, ""
+    hits = [bid for bid, bname in buildings if _core(bname) == core]
+    if len(hits) == 1:
+        return hits[0], "aynı ad"
+    return None, ""

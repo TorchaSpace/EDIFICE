@@ -602,6 +602,18 @@ class ScenarioPage:
         self.sens_table = _table(["Senaryo", "NPV (M ₺)", "IRR", "Geri ödeme"])
         _fit_height(self.sens_table, 8)
         self.fin_panel.lay.addWidget(self.sens_table)
+        self.fin_panel.lay.addSpacing(8)
+        self.fin_panel.lay.addWidget(section("Belirsizlik analizi (Monte Carlo)"))
+        self.fin_panel.lay.addWidget(muted("Tüm belirsiz girdiler (her önlemin tasarruf aralığı, yatırım bedeli, iskonto, fiyat artışı, tasarruf kaybı) "
+                                           "binlerce kez birlikte örneklenir. Dağılım biçimleri varsayımdır; amaç sonucun ne kadar kesin olduğunu göstermek."))
+        self.mc_summary = QLabel("")
+        self.mc_summary.setWordWrap(True)
+        self.mc_summary.setTextFormat(Qt.RichText)
+        self.mc_summary.setStyleSheet("background: transparent; font-size: 13px;")
+        self.fin_panel.lay.addWidget(self.mc_summary)
+        self.mc_table = _table(["Girdi (en etkiliden)", "Kötü durumda NPV (M ₺)", "İyi durumda NPV (M ₺)", "Etki"])
+        _fit_height(self.mc_table, 8)
+        self.fin_panel.lay.addWidget(self.mc_table)
         lay.addWidget(self.fin_panel)
 
         self.chart_panel = Panel(eyebrow="Karşılaştırma", title="Mevcut vs Hedef", subtitle="mevcut durum = 100")
@@ -674,6 +686,7 @@ class ScenarioPage:
             _set_row(self.sens_table, i, [label, fmt(f.npv / 1e6, 2), f"%{fmt(f.irr * 100, 1)}" if f.irr is not None else "-",
                                           fmt_years(f.simple_payback)],
                      colors={1: G if f.npv >= 0 else RED}, mono_from=1)
+        self._render_mc(codes)
         self.f_npv.set_number(fin.npv / 1e6, lambda v: f"{fmt(v, 2)} M ₺", f"aralık: {fmt(f_low.npv / 1e6, 2)} – {fmt(f_high.npv / 1e6, 2)} M ₺" if codes else "bugünkü değerle", live=True,
                               color=None if fin.npv >= 0 else RED)
         if fin.irr is None:
@@ -694,3 +707,31 @@ class ScenarioPage:
         self.c_pay.set_number(pb, lambda v: f"{fmt(v, 1)} yıl" if v > 0.05 else "-", "basit geri ödeme", live=True)
         self.c_co2.set_number(s.carbon_reduction_pct * 100, lambda v: f"%{fmt(v, 1)}",
                               f"enerji %{fmt(s.energy_reduction_pct * 100, 1)} azalır", live=True)
+
+
+def _render_mc(self, codes):
+    """Monte Carlo özeti ve tornado tablosu (engine/montecarlo.py)."""
+    from ..engine.montecarlo import simulate
+    r = simulate(self.project, codes) if codes else None
+    if r is None:
+        self.mc_summary.setText(f"<span style='color:{SUB}'>Öneri seçilince hesaplanır.</span>")
+        self.mc_table.setRowCount(0)
+        return
+    col = G if r.prob_positive >= 0.7 else (AMBER if r.prob_positive >= 0.4 else RED)
+    yrs = lambda v: "dönmüyor" if v == float("inf") else f"{fmt(v, 1)} yıl"
+    self.mc_summary.setText(
+        f"<span style='color:{col}; font-size: 22px; font-weight: 700'>%{fmt(r.prob_positive * 100, 0)}</span>"
+        f"<span style='color:{SUB}'> &nbsp;kârlı olma olasılığı (NPV &gt; 0), {str(r.n)} senaryo</span><br>"
+        f"<span style='color:{SUB}'>NPV: P10 {fmt(r.npv_p10 / 1e6, 2)} · P50 {fmt(r.npv_p50 / 1e6, 2)} · P90 {fmt(r.npv_p90 / 1e6, 2)} M ₺ "
+        f"&nbsp;|&nbsp; Geri ödeme: P10 {yrs(r.payback_p10)} · P50 {yrs(r.payback_p50)} · P90 {yrs(r.payback_p90)} "
+        f"&nbsp;|&nbsp; Analiz süresinde geri dönme olasılığı %{fmt(r.prob_payback_within * 100, 0)}</span>")
+    top = r.tornado[:7]
+    big = max((t.swing for t in top), default=0) or 1
+    self.mc_table.setRowCount(len(top))
+    for i, t in enumerate(top):
+        bar = "█" * max(1, round(12 * t.swing / big))
+        _set_row(self.mc_table, i, [t.name, fmt(t.npv_low / 1e6, 2), fmt(t.npv_high / 1e6, 2), bar],
+                 colors={1: G if t.npv_low >= 0 else RED, 2: G if t.npv_high >= 0 else RED, 3: INDIGO}, mono_from=1)
+
+
+ScenarioPage._render_mc = _render_mc

@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS opportunities (
 CREATE TABLE IF NOT EXISTS projects (
   building_id INTEGER NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,
   code TEXT NOT NULL, status TEXT NOT NULL, year INTEGER NOT NULL, PRIMARY KEY (building_id, code));
+CREATE TABLE IF NOT EXISTS name_aliases (alias TEXT PRIMARY KEY, building_id INTEGER NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,
+  label TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS weather (lat REAL NOT NULL, lon REAL NOT NULL, year INTEGER NOT NULL, month INTEGER NOT NULL,
   hdd REAL, cdd REAL, days INTEGER, PRIMARY KEY (lat, lon, year, month));
 CREATE TABLE IF NOT EXISTS solar (lat REAL NOT NULL, lon REAL NOT NULL, angle REAL NOT NULL, aspect REAL NOT NULL, month INTEGER NOT NULL,
@@ -442,6 +444,27 @@ class Store:
                 "INSERT INTO equipment (building_id,category,name,year_installed,condition,notes) VALUES (?,?,?,?,?,?)",
                 [(bid, e.category, e.name, e.year_installed, e.condition, e.notes) for e in equipment])
         return bid
+
+    # ---- sayaç/seri adı -> bina eşleştirmeleri (kurum tablolarında aynı bina farklı adlarla geçer)
+    def load_aliases(self) -> dict[str, int]:
+        return {a: b for a, b in self.conn.execute("SELECT alias, building_id FROM name_aliases")}
+
+    def list_aliases(self) -> list[tuple[str, str, str]]:
+        """[(dosyadaki ad, bina adı, anahtar)]"""
+        return [(lbl or a, n, a) for a, lbl, n in self.conn.execute(
+            "SELECT a.alias, a.label, b.name FROM name_aliases a JOIN buildings b ON b.id = a.building_id ORDER BY b.name, a.label")]
+
+    def save_aliases(self, pairs: list[tuple[str, str, int]]):
+        """pairs: [(anahtar, dosyadaki ad, building_id)]"""
+        with self.conn:
+            self.conn.executemany("INSERT OR REPLACE INTO name_aliases VALUES (?,?,?)", [(k, bid, lbl) for k, lbl, bid in pairs])
+
+    def delete_alias(self, alias: str | None = None):
+        with self.conn:
+            if alias is None:
+                self.conn.execute("DELETE FROM name_aliases")
+            else:
+                self.conn.execute("DELETE FROM name_aliases WHERE alias=?", (alias,))
 
     def delete_building(self, bid: int):
         with self.conn:
