@@ -134,7 +134,8 @@ class OverviewPage:
             ("Su", k.water_m3, lambda v: f"{fmt(v)} m³", f"{fmt(k.water_m3_m2, 2)} m³/m²", "water", INDIGO),
             ("Yıllık maliyet", k.total_cost / 1e6, lambda v: f"{fmt(v, 2)} M ₺", "enerji + su", "cost", AMBER),
             ("Sağlık skoru", h.total, lambda v: f"{fmt(v)}/100", f"not {h.grade}", "health", score_color(h.total)),
-            ("Enerji sınıfı", 0, lambda v: project.rating()["class"], "tahmini (BEP-TR ölçeği)", "rating", AMBER),
+            ("Enerji sınıfı", 0, lambda v: project.rating()["class"] + (" *" if project.rating()["partial"] else ""),
+             "eksik veri: elektrik yok" if project.rating()["partial"] else "tahmini (BEP-TR ölçeği)", "rating", AMBER),
         ]
         for idx, (title, val, f, sub, key, accent) in enumerate(specs):
             c = Card(title, sub=sub, accent=accent)
@@ -261,7 +262,8 @@ class OverviewPage:
         after_codes = project.applicable_codes()
         after = project.rating_after(after_codes) if after_codes else None
         rp = Panel(eyebrow="Enerji performansı", title="Enerji sınıfı ve benzer binalarla kıyas",
-                   subtitle="Sınıf aralıkları resmî BEP-TR ölçeğidir (Ep: referans bina = 100); girdi olarak EUI, kullanım tipinin kıyas değerine (varsayılan ENERGY STAR ABD medyanı) oranlanır. Resmî Enerji Kimlik Belgesi değildir.")
+                   subtitle=(rating["partial"] + " " if rating["partial"] else "") +
+                   "Sınıf aralıkları resmî BEP-TR ölçeğidir (Ep: referans bina = 100); girdi olarak EUI, kullanım tipinin kıyas değerine (varsayılan ENERGY STAR ABD medyanı) oranlanır. Resmî Enerji Kimlik Belgesi değildir.")
         rrow = QHBoxLayout()
         rrow.setSpacing(28)
         left = QVBoxLayout()

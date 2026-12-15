@@ -305,6 +305,7 @@ class MainWindow(QMainWindow):
             act.triggered.connect(lambda _=False, i=bid: self.set_project(self.store.load_project(i)))
         menu.addSeparator()
         menu.addAction("+  Yeni bina ekle").triggered.connect(self.add_building)
+        menu.addAction("⇪  Sayaç tablolarından çok bina ekle…").triggered.connect(self.pick_meter_tables)
         if self.project.building_id is not None:
             menu.addAction("⇪  Tüketimi içe aktar (CSV / Excel)…").triggered.connect(self.import_consumption)
             menu.addAction("⇩  Örnek CSV indir").triggered.connect(self.download_sample_csv)
@@ -320,6 +321,9 @@ class MainWindow(QMainWindow):
         if choice.exec() != AddChoiceDialog.Accepted:
             return
         tariffs = self.project.assumptions.default_tariffs
+        if choice.choice == "meters":
+            self.import_meter_tables(choice.paths)
+            return
         if choice.choice == "form":
             dlg = BuildingDialog(self, tariffs=tariffs)
         else:
@@ -335,6 +339,42 @@ class MainWindow(QMainWindow):
             bid = self.store.save_building(building, readings, equipment)
             self.set_project(self.store.load_project(bid), select=0)
             self.notify(f"«{building.name}» eklendi ve açıldı")
+
+    def pick_meter_tables(self):
+        paths, _ = QFileDialog.getOpenFileNames(self, "Sayaç tablolarını seç", "", "Excel (*.xlsx *.xlsm)")
+        if paths:
+            self.import_meter_tables(paths)
+
+    def import_meter_tables(self, paths: list[str]):
+        """Kurum sayaç tabloları -> seri listesi -> kullanıcı binalara bağlar -> yeni binalar kaydedilir, mevcutlara eklenir."""
+        from ..bulk_import import merge_readings
+        from ..meter_import import parse_files
+        from .meter_dialog import MeterImportDialog
+        with busy():
+            res = parse_files(paths)
+        if not res.series:
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle("Sayaç tabloları")
+            box.setText("Dosyalarda tanınan sayaç serisi bulunamadı")
+            box.setInformativeText("•  " + "\n•  ".join(res.warnings[:10] or ["Dosyalar boş görünüyor."]))
+            box.exec()
+            return
+        dlg = MeterImportDialog(self, res, self.store.list_buildings(), self.project.assumptions.default_tariffs)
+        if dlg.exec() != MeterImportDialog.Accepted or dlg.plan is None:
+            return
+        plan, last = dlg.plan, None
+        for b, readings in plan.new:
+            last = self.store.save_building(b, readings, [])
+        for bid, readings in plan.updates.items():
+            p = self.store.load_project(bid)
+            merged, _, _ = merge_readings(p.readings, readings)
+            self.store.update_building(bid, p.building, merged, p.equipment)
+            last = last or bid
+        if last is not None:
+            self.set_project(self.store.load_project(last), select=0)
+        extra = f"; {plan.cost_estimated} kaydın tutarı tarifeden tahmin" if plan.cost_estimated else ""
+        self.notify(f"{len(plan.new)} yeni bina eklendi, {len(plan.updates)} binaya tüketim eklendi{extra}")
 
     def _show_excel_errors(self, errors: list[str]):
         box = QMessageBox(self)
@@ -708,6 +748,7 @@ class MainWindow(QMainWindow):
         if has_id:
             acts[2:2] = [("Bu binayı düzenle", self.edit_building, "bilgi tüketim ekipman değiştir", "Ctrl+E"),
                          ("Tüketimi içe aktar (CSV / Excel)", self.import_consumption, "fatura döküm yükle", "Ctrl+I"),
+                         ("Sayaç tablolarından çok bina ekle", self.pick_meter_tables, "kampüs kurum toplu sayaç endeks", ""),
                          ("Faturadan oku (PDF / fotoğraf)", self.import_invoices, "ocr fatura", ""),
                          ("Örnek CSV indir", self.download_sample_csv, "şablon biçim", "")]
         for title, fn, kw, sc in acts:

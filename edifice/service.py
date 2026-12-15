@@ -92,8 +92,12 @@ class Project:
     def rating(self) -> dict:
         k, a = self.kpis(), self.assumptions
         bench = a.benchmark_for(self.building.use_type)
+        missing = [n for n, v in (("elektrik", k.electricity_kwh), ("doğalgaz", k.gas_kwh)) if v <= 0]
+        # Kıyas değeri toplam (elektrik + ısıtma) içindir: elektrik ya da yakıt verisi yoksa sınıf olduğundan iyi görünür.
+        partial = (f"{' ve '.join(missing).capitalize()} verisi yok: sınıf eksik veriyle hesaplandı, gerçekte daha kötü olabilir."
+                   if "elektrik" in missing else "")
         return {"class": energy_class(k.eui_kwh_m2, bench), "percentile": percentile_worse_than(k.eui_kwh_m2, bench),
-                "eui": k.eui_kwh_m2, "benchmark": bench}
+                "eui": k.eui_kwh_m2, "benchmark": bench, "partial": partial}
 
     def rating_after(self, codes: list[str]) -> str:
         s = self.scenario(codes)

@@ -19,6 +19,9 @@ AREA_PER_OCCUPANT = (2.0, 600.0)       # m² / kişi
 OUTLIER_HIGH, OUTLIER_LOW = 3.0, 0.25  # aylık değer / medyan
 UNIT_ERROR_RATIO = 10.0               # aylık değer / medyan: bu kadar büyükse büyük olasılıkla birim ya da yazım hatası
 PRICE_BAND = (0.3, 3.0)                # fatura birim fiyatı / varsayılan tarife
+MONTH_PRICE_BAND = 3.0                 # bir ayın birim fiyatı / aynı yılın medyan birim fiyatı: dışıysa miktar ya da tutar hatalı
+HEATING_MONTHS = (1, 2, 12)            # Türkiye'de her iklimde ısıtma ayları (sağduyu)
+HEATING_LOW = 0.15                     # kış ayı gaz / kış ayları medyanı: altıysa okunmamış ya da yanlış girilmiş olabilir
 TARIFF_MATCH = 0.005                   # bu kadar yakınsa maliyet "tarifeden türetilmiş" sayılır
 
 SEVERITY_POINTS = {"kritik": 22, "uyarı": 8, "bilgi": 3}
@@ -95,6 +98,16 @@ def assess(project: Project) -> QualityReport:
                         add("kritik" if extreme else "uyarı", "Tüketim",
                             f"{label} {y}, {m + 1}. ay: {v:,.0f} (medyanın {v / med:.1f} katı); "
                             f"{'olası birim hatası (kWh/MWh) ya da fazladan rakam' if extreme else 'girişi kontrol edin'}.".replace(",", "."))
+            if u == UtilityType.GAS and len(nz) >= 6:
+                winter = [vals[m - 1] for m in HEATING_MONTHS if vals[m - 1] > 0]
+                if len(winter) >= 2:
+                    wmed = median(winter)
+                    for m in (1, 2, 3, 11, 12):
+                        v = vals[m - 1]
+                        if 0 < v < HEATING_LOW * wmed:
+                            n = lambda x: f"{x:,.0f}".replace(",", ".")
+                            add("uyarı", "Tüketim", f"Doğalgaz {y} / {m}. ay: {n(v)} kWh, kış aylarının medyanının ({n(wmed)}) çok altında. "
+                                "Sayaç okunmamış, tahakkuk kaymış ya da miktar yanlış girilmiş olabilir.")
             if any(v < 0 for v in vals):
                 add("kritik", "Tüketim", f"{label} {y}: negatif değer var.")
     completeness = filled / total if total else 0.0
@@ -112,6 +125,13 @@ def assess(project: Project) -> QualityReport:
             add("bilgi", "Maliyet", f"{label}: tüm aylarda fiyat varsayılan tarifeyle birebir aynı; gerçek fatura tutarı girilmemiş olabilir (maliyet/NPV tahmindir).")
         elif ratios and (median(ratios) < PRICE_BAND[0] or median(ratios) > PRICE_BAND[1]):
             add("uyarı", "Maliyet", f"{label}: ortalama birim fiyat varsayılan tarifenin {median(ratios):.1f} katı; tutar ya da birim hatalı olabilir.")
+        priced = [(r, r.cost / r.consumption) for r in rs if r.cost > 0]
+        if len(priced) >= 4 and not (ratios and all(abs(x - 1) <= TARIFF_MATCH for x in ratios)):
+            pmed = median(p for _, p in priced)
+            odd = [r.month for r, p in priced if p > MONTH_PRICE_BAND * pmed or p < pmed / MONTH_PRICE_BAND]
+            if odd:
+                add("uyarı", "Maliyet", f"{label} {year}: {', '.join(map(str, odd))}. ay birim fiyatı yılın medyanından {MONTH_PRICE_BAND:.0f} kattan "
+                    "fazla sapıyor; o ayların miktarı ya da tutarı hatalı girilmiş olabilir.")
         zero_cost = sum(1 for r in rs if r.cost <= 0)
         if zero_cost:
             add("uyarı", "Maliyet", f"{label} {year}: {zero_cost} ayda tüketim var ama tutar sıfır.")

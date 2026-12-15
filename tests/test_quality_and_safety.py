@@ -100,3 +100,22 @@ def test_json_export_roundtrips_key_fields(tmp_path):
     data = json.loads(Path(out).read_text(encoding="utf-8"))
     b = data["binalar"][0]
     assert b["ad"] == "Demo Ofis Binası" and len(b["tuketim"]) > 30 and b["projeler"]["LED"] == {"durum": "Tamamlandı", "yil": 2027}
+
+
+def test_gas_winter_low_month_price_and_partial_rating():
+    """Kurum verisinde görülen hata türleri (yapay rakamlarla): kış ayında okunmamış gaz, miktarı yanlış girilmiş ay,
+    elektriksiz sınıf."""
+    from edifice.models import Assumptions, Building, UtilityReading, UtilityType
+    from edifice.quality import assess
+    from edifice.service import Project
+    gas = [20000, 18000, 1000, 900, 4000, 1000, 500, 500, 800, 6000, 12000, 19000]
+    cost = [v * 5.0 for v in gas]
+    cost[2], cost[3] = 14000 * 5.0, 9000 * 5.0               # tutar doğru, miktar yanlış yazılmış
+    rd = [UtilityReading(UtilityType.GAS, 2023, m + 1, gas[m] * 10.64, cost[m]) for m in range(12)]
+    p = Project(Building("Bina A", "", "Konut", 10000, 1990, 5, 0), rd, [], [], Assumptions())
+    msgs = [i.message for i in assess(p).issues]
+    assert any("3. ay" in m and "kış" in m for m in msgs)
+    assert any("3, 4. ay birim fiyatı" in m for m in msgs)
+    r = p.rating()
+    assert r["partial"] and "Elektrik" in r["partial"]
+    assert Project.mock().rating()["partial"] == ""

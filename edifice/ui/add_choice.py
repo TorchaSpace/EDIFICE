@@ -29,14 +29,16 @@ class AddChoiceDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Bina Ekle")
-        self.setMinimumWidth(860)
+        self.setMinimumWidth(1180)
         self.choice: str | None = None
         self.path: str | None = None
+        self.paths: list[str] = []
         lay = QVBoxLayout(self)
         lay.setContentsMargins(36, 30, 36, 28)
         lay.setSpacing(18)
         lay.addWidget(header("Yeni bina", "Binayı nasıl eklemek istersiniz?",
-                             "Verileri uygulamada doldurabilir ya da hazır Excel şablonunu doldurup yükleyebilirsiniz."))
+                             "Verileri uygulamada doldurabilir, hazır Excel şablonunu yükleyebilir ya da kurumun sayaç "
+                             "tablolarından tek seferde çok bina ekleyebilirsiniz."))
         row = QHBoxLayout()
         row.setSpacing(18)
 
@@ -69,6 +71,18 @@ class AddChoiceDialog(QDialog):
         pick.clicked.connect(self.pick_file)
         xl_lay.addWidget(pick)
         row.addWidget(xl, 1)
+
+        mt, mt_lay = _card("Kurum sayaç tabloları",
+                           "Enerji biriminin Excel'leri: sayaç × ay tablosu, günlük endeks sayfaları, aylık enerji formu ya da okuma "
+                           "dönemli alt sayaç listeleri. Birden çok dosya seçilebilir; her sayaç ayrı satır olarak gelir, binalara "
+                           "siz bağlarsınız.")
+        mt_lay.addStretch()
+        mb = QPushButton("Dosyaları seç…")
+        mb.setObjectName("primary")
+        mb.setCursor(Qt.PointingHandCursor)
+        mb.clicked.connect(self.pick_meter_files)
+        mt_lay.addWidget(mb)
+        row.addWidget(mt, 1)
         lay.addLayout(row)
 
         self.note = QLabel("")
@@ -118,3 +132,9 @@ class AddChoiceDialog(QDialog):
         path, _ = QFileDialog.getOpenFileName(self, "Doldurulmuş Excel dosyasını seç", "", "Excel (*.xlsx)")
         if path:
             self._done("excel", path)
+
+    def pick_meter_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(self, "Sayaç tablolarını seç", "", "Excel (*.xlsx *.xlsm)")
+        if paths:
+            self.paths = paths
+            self._done("meters")
