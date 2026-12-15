@@ -12,6 +12,8 @@ import numpy as np
 
 MIN_SIDE = 6
 F_MIN = 12.0
+# BDG2 sentetik basamak sınaması: elektrikte F≥16 yanlış alarm ≈%5, gazda F≥20 ≈%7 (F=12: %8 / %17).
+F_MIN_BY_UTILITY = {"ELECTRICITY": 16.0, "GAS": 20.0}
 MIN_STEP = 0.05
 
 
@@ -35,7 +37,7 @@ def _sse(X, y):
 MAX_STEPS = 3
 
 
-def detect_steps(points: list[tuple[int, int, float, float, float]], max_steps: int = MAX_STEPS) -> list[Step]:
+def detect_steps(points: list[tuple[int, int, float, float, float]], max_steps: int = MAX_STEPS, f_min: float = F_MIN) -> list[Step]:
     """Birden çok basamak: her turda mevcut basamaklara bir tane daha eklenir (ileri seçim), eklenen her basamak
     F_MIN ve MIN_STEP koşullarını tek başına sağlamalıdır. points: [(yıl, ay, tüketim, HDD, CDD)]. Zaman sırasıyla döner."""
     pts = sorted(points)
@@ -70,7 +72,7 @@ def detect_steps(points: list[tuple[int, int, float, float, float]], max_steps: 
         prev = max([j for j in ks if j < k], default=0)
         pre = float(y[prev:k].mean())
         pct = s_ / pre if pre else 0.0
-        if f < F_MIN or abs(pct) < MIN_STEP:
+        if f < f_min or abs(pct) < MIN_STEP:
             break
         ks.append(k)
         found.append(Step(pts[k][0], pts[k][1], s_, pct, f, 1 - sse0 / sst, 1 - sse1 / sst))

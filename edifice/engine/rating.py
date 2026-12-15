@@ -13,7 +13,8 @@ LIMITS_EP = [40, 80, 100, 120, 140, 175]
 LIMITS = [x / 100 for x in LIMITS_EP]
 EP_RANGES = {"A": "0-39", "B": "40-79", "C": "80-99", "D": "100-119", "E": "120-139", "F": "140-174", "G": "175+"}
 CLASS_COLORS = {"A": "#0DDD96", "B": "#67D46E", "C": "#B9D940", "D": "#F5C033", "E": "#F59E0B", "F": "#F2703C", "G": "#F43F5E"}
-LOG_SIGMA = 0.35   # benzer binaların EUI dağılımının (log-normal) yayılımı; medyan = kıyas değeri
+LOG_SIGMA = 0.55   # benzer binaların EUI dağılımının (log-normal) yayılımı; medyan = kıyas değeri.
+# BDG2: aynı kampüs + aynı kullanım tipinde sağlam σ 0,53, genelde 0,7-0,9 (eski 0,35 yüzdelikleri aşırı uç gösteriyordu).
 
 
 def energy_class(eui: float, benchmark: float) -> str:

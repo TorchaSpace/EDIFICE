@@ -158,3 +158,6 @@ Statik analiz (pyflakes; kullanılmayan importlar temizlendi), eski veritabanı 
 
 ## Ölçülen kazan verimi (eklendi, 2026-12-15)
 Fizik modeli sekmesinde "Ölçülen kazan (yanma) verimi" (`envelope` JSON `eta_measured`, 0,3-1,2). Girilirse o binanın Kazan değişimi önerisi katalog yerine ölçümden hesaplanır (`envelope.boiler_saving_measured`: mevsimsel verim = yanma verimi − 0/5/10 puan, yeni kazan 0,886; tasarruf = 1 − η_eski/η_yeni, düzey "ikincil"). Bina özelinde geçersiz kılma `db._opportunities_for`; Ayarlar'daki katalog `load_opportunities()` ile global kalır. Testler: tests/test_boiler_measured.py.
+
+## BDG2 ile ayarlanan sabitler (eklendi, 2026-12-15)
+BDG2 (1.400+ gerçek bina, görülmemiş yıl) sınamasıyla: `rating.LOG_SIGMA` 0,35 → 0,55 (yüzdelik ifadeleri aşırı uçtu); HDD/CDD tabanı 15/22 °C korundu (değişken denge noktası görülmemiş yılda iyileşme getirmedi, evidence "ikincil"); `engine/error_bands.py` yıllık toplamın %80 hata bandı (elektrik kullanıma göre ±%5,5-8, gaz ±%17, basamak varsa ±%21-22), Genel Bakış "Hava düzeltmeli tüketim" tablosunda "Belirsizlik" sütunu; `changepoint.F_MIN_BY_UTILITY` (elektrik 16, gaz 20; yanlış alarm ≈%5/%7), `detect_steps(..., f_min=)`, gaz basamak notu "düşük güvenli". Testler: tests/test_error_bands.py.

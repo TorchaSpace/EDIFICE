@@ -119,6 +119,7 @@ class OverviewPage:
         self.on_open = on_open or (lambda _b: None)
         self.widget, lay = _page()
         b, k, h = project.building, project.kpis(), project.health()
+        self.use_type = b.use_type
         yoy = project.yoy()
         lay.addWidget(header("Genel bakış", b.name,
                              f"{b.address} · {b.use_type} · {fmt(b.floor_area_m2)} m² · {b.floors} kat · "
@@ -384,13 +385,13 @@ class OverviewPage:
 
 
 def _overview_set_weather(self, wn, status, source: str = ""):
-    fill_weather_panel(self.weather_body, wn, status, source)
+    fill_weather_panel(self.weather_body, wn, status, source, getattr(self, "use_type", ""))
 
 
 OverviewPage.set_weather = _overview_set_weather
 
 
-def fill_weather_panel(body, wn, status: str, source: str = ""):
+def fill_weather_panel(body, wn, status: str, source: str = "", use_type: str = ""):
     """Hava düzeltmeli tüketim panelini doldurur. wn: WeatherNorm | None; status: ok | konum | ağ."""
     _clear_layout(body)
     if wn is None:
@@ -405,8 +406,10 @@ def fill_weather_panel(body, wn, status: str, source: str = ""):
                         + (f" · Hava: {source}" if source else "")))
     top.addStretch()
     body.addLayout(top)
-    t = _table(["Enerji türü", f"{wn.year} ham (MWh)", f"{wn.year} düzeltilmiş", "Ham değişim", "Düzeltilmiş değişim", "Model"], left_cols=1)
+    from ..engine.error_bands import annual_band
+    t = _table(["Enerji türü", f"{wn.year} ham (MWh)", f"{wn.year} düzeltilmiş", "Ham değişim", "Düzeltilmiş değişim", "Belirsizlik", "Model"], left_cols=1)
     rows = []
+    util_of = {"Elektrik": UtilityType.ELECTRICITY, "Doğalgaz": UtilityType.GAS}
     for name, u in wn.by_utility.items():
         raw, norm = u.raw.get(wn.year, 0), u.normalized.get(wn.year, 0)
         if raw <= 0:
@@ -415,18 +418,22 @@ def fill_weather_panel(body, wn, status: str, source: str = ""):
         if wn.prev is not None and u.raw.get(wn.prev):
             rch = f"{(raw / u.raw[wn.prev] - 1) * 100:+.1f}%".replace(".", ",")
             nch = f"{(norm / u.normalized[wn.prev] - 1) * 100:+.1f}%".replace(".", ",")
-        rows.append((name, fmt(raw / 1000), fmt(norm / 1000) if u.ok else "-", rch, nch if u.ok else "-", (f"R² {u.r2:.2f}" if u.n else "") + (" · " + u.note if u.note else "")))
+        band = annual_band(util_of[name], use_type) if name in util_of and u.ok else None
+        rows.append((name, fmt(raw / 1000), fmt(norm / 1000) if u.ok else "-", rch, nch if u.ok else "-",
+                     f"±%{band * 100:.0f}".replace(".", ",") if band else "-", (f"R² {u.r2:.2f}" if u.n else "") + (" · " + u.note if u.note else "")))
     if wn.norm_total and wn.raw_total:
         rch = nch = "-"
         if wn.raw_change_pct is not None:
             rch, nch = f"{wn.raw_change_pct:+.1f}%".replace(".", ","), f"{wn.norm_change_pct:+.1f}%".replace(".", ",")
-        rows.append(("Toplam", fmt(wn.raw_total / 1000), fmt(wn.norm_total / 1000), rch, nch, ""))
+        rows.append(("Toplam", fmt(wn.raw_total / 1000), fmt(wn.norm_total / 1000), rch, nch, "", ""))
     t.setRowCount(len(rows))
     for i, r in enumerate(rows):
         _set_row(t, i, list(r), left_cols=1, colors={4: G} if r[4].startswith("-") and r[4] != "-" else None, mono_from=1)
-    t.setColumnWidth(5, 300)
+    t.setColumnWidth(6, 300)
     _fit_height(t, max(len(rows), 1))
     body.addWidget(t)
+    body.addWidget(muted("Belirsizlik: hava düzeltmeli yıllık toplamın %80 aralığı (BDG2 gerçek binalarında görülmemiş yıl sınaması, kullanımı değişmeyen binalar). "
+                         "Binada hava dışı kalıcı değişim varsa bant ±%21-22'ye çıkar (Raporlar > Model doğrulama)."))
     if wn.raw_change_pct is not None and wn.norm_change_pct is not None:
         gap = wn.norm_change_pct - wn.raw_change_pct
         if abs(gap) >= 1.0:
