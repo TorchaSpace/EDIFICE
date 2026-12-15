@@ -134,11 +134,13 @@ def portfolio_loo(projects: list, min_buildings: int = 3) -> PortfolioResult:
     """projects: Project listesi. Elektrik ya da gaz verisi eksik binalar da girer ama not edilir (EUI eksik olur)."""
     samples, bench, names = [], {}, {}
     for i, p in enumerate(projects):
+        if p.building.floor_area_m2 <= 0:                     # alanı 0 olan bina EUI hesaplatmaz (sıfıra bölme), atlanır
+            continue
         try:
             k = p.kpis()
-        except ValueError:
+        except (ValueError, ZeroDivisionError):
             continue
-        if p.building.floor_area_m2 <= 0 or k.eui_kwh_m2 <= 0:
+        if k.eui_kwh_m2 <= 0:
             continue
         sid = str(i)
         samples.append(Sample(sid, p.building.use_type, k.eui_kwh_m2))

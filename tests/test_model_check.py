@@ -72,3 +72,14 @@ def test_validation_page_renders():
     from PySide6.QtWidgets import QLabel
     texts = " ".join(w.text() for w in page.widget.findChildren(QLabel))
     assert "Doğalgaz: aylık" in texts and "portföy medyanı" in texts
+
+
+def test_portfolio_loo_skips_zero_area_building():
+    from dataclasses import replace
+    from edifice.db import Store
+    from edifice.model_check import portfolio_loo
+    st = Store(":memory:")
+    p = st.load_project(st.seed_demo())
+    bad = replace(p, building=replace(p.building, floor_area_m2=0))
+    res = portfolio_loo([p, p, p, bad])                       # çökmemeli
+    assert all(r.name for r in res.rows) if res.rows else True
