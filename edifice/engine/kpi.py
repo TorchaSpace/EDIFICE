@@ -11,7 +11,9 @@ def latest_full_year(readings: list[UtilityReading]) -> int:
     full = [y for y, m in months.items() if len(m) == 12]
     if not full:
         raise ValueError("12 aylık tam yıl verisi bulunamadı")
-    return max(full)
+    # Yalnız su (ya da sıfır) kaydı olan bir yıl baz yıl olmasın: enerji tüketimi olan tam yılları tercih et
+    energy = {r.year for r in readings if r.utility != UtilityType.WATER and r.consumption > 0}
+    return max([y for y in full if y in energy] or full)
 
 
 def compute_kpis(building: Building, readings: list[UtilityReading],

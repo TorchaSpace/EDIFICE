@@ -227,6 +227,8 @@ def _parse_daily(rows, hdr, run, sheet, fname, src) -> MeterSeries | None:
                 vals.append((int(d), float(v)))
             elif isinstance(v, str) and "bak" in norm(v):
                 maint += 1
+        if not vals and not maint:
+            continue                              # hiç okunmamış ay (yılın henüz gelmemiş ayları): kayıt yok, 0 değil
         s.days[(year, m)] = (len(vals), maint)
         s.consumption[(year, m)] = _to_app_unit(util, unit, sum(v for _, v in vals))
         allv += [(m, d, v) for d, v in vals]

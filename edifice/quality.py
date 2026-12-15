@@ -140,7 +140,8 @@ def assess(project: Project) -> QualityReport:
     if b.floor_area_m2 > 0:
         eui = project.kpis().eui_kwh_m2
         if eui > 0 and not EUI_RANGE[0] <= eui <= EUI_RANGE[1]:
-            add("kritik", "Tüketim", f"EUI {eui:,.0f} kWh/m²·yıl makul aralığın ({EUI_RANGE[0]:.0f}–{EUI_RANGE[1]:.0f}) dışında: alan, birim (kWh/MWh) ya da tüketim hatalı olabilir.".replace(",", "."))
+            add("kritik", "Tüketim", f"EUI {eui:,.0f}".replace(",", ".") + f" kWh/m²·yıl makul aralığın ({EUI_RANGE[0]:.0f}–{EUI_RANGE[1]:.0f}) dışında: "
+                "alan, birim (kWh/MWh) ya da tüketim hatalı olabilir.")
 
     # ---- ekipman
     if not project.equipment:

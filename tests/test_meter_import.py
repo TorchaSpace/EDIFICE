@@ -108,6 +108,25 @@ def test_daily_sheet_totals_maintenance_outlier_and_other_fuel(tmp_path):
     assert any("fuel" in w.lower() for w in res.warnings)
 
 
+def test_daily_unread_months_are_not_zero_and_water_only_year_is_not_base(tmp_path):
+    p = tmp_path / "2026.xlsx"
+    _daily(p, 2026, "x", util_word="SU")
+    from openpyxl import load_workbook
+    wb = load_workbook(p)
+    ws = wb.active
+    for d in range(1, 32):
+        ws.cell(2 + d, 3 + 10).value = None     # kasım ve aralık henüz okunmadı
+        ws.cell(2 + d, 3 + 11).value = None
+    wb.save(p)
+    s = parse_files([str(p)]).series[0]
+    assert s.utility == UtilityType.WATER and (2026, 11) not in s.consumption and (2026, 10) in s.consumption
+    from edifice.engine.kpi import latest_full_year
+    from edifice.models import UtilityReading
+    rd = [UtilityReading(UtilityType.GAS, 2025, m, 100.0, 1.0) for m in range(1, 13)]
+    rd += [UtilityReading(UtilityType.WATER, 2026, m, 5.0, 1.0) for m in range(1, 13)]
+    assert latest_full_year(rd) == 2025
+
+
 def test_two_years_merge_into_one_series(tmp_path):
     a, b = tmp_path / "2024.xlsx", tmp_path / "2025.xlsx"
     _daily(a, 2024, "x")
