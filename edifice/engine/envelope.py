@@ -132,9 +132,15 @@ def monthly_need_kwh(h_total_w_k: float, hdd: dict) -> dict:
     return {k: h_total_w_k * v * 24 / 1000 for k, v in hdd.items()}
 
 
+def usage_factor(env: dict) -> float:
+    """İşletme katsayısı: sürekli ısıtılan bina 1; mesai/aralıklı ya da kısmen ısıtılan binada derece-gün yaklaşımının
+    öngördüğü ihtiyacın ancak bir kısmı harcanır. Önlemlerin GÖRELİ etkisini değiştirmez, yalnız mutlak seviyeyi."""
+    return float(env.get("usage") or 1.0)
+
+
 def delivered_kwh(env: dict, hdd: dict) -> dict:
     h = heat_loss(env).h_total
-    eta = float(env["eta"])
+    eta = float(env["eta"]) / usage_factor(env)
     return {k: v / eta for k, v in monthly_need_kwh(h, hdd).items()}
 
 
@@ -249,7 +255,7 @@ def measure_label(m: dict) -> str:
 
 
 def annual_delivered(env: dict, hdd_year: float) -> float:
-    return heat_loss(env).h_total * hdd_year * 24 / 1000 / float(env["eta"])
+    return heat_loss(env).h_total * hdd_year * 24 / 1000 / float(env["eta"]) * usage_factor(env)
 
 
 @dataclass
@@ -402,6 +408,13 @@ QUICK_TARGETS = {"wall": 0.50, "roof": 0.30, "window": 1.80}
 QUICK_LAMBDA = 0.035
 QUICK_ETA_NEW = 0.95
 CAL_BOUNDS = (0.3, 3.0)                                  # bilinmeyen bileşen ölçek katsayısının makul aralığı
+# İşletme düzeni -> işletme katsayısı (derece-gün ihtiyacının harcanan payı). VARSAYIM: sürekli ısıtma ile aralıklı/kısmi
+# ısıtma arasındaki farkın kaba bir ilk tahmini; faturadan kalibrasyonda düzeltilir. EN ISO 13790 aralıklı ısıtma
+# düzeltmesinin fikrine dayanır, katsayılar o standarttan alınmadı.
+SCHEDULE_USAGE = {"Sürekli (7/24)": 1.0, "Mesai saatleri": 0.75, "Kısmi / seyrek": 0.5}
+SCHEDULE_BY_USE = {"Konut": "Sürekli (7/24)", "Otel": "Sürekli (7/24)", "Hastane": "Sürekli (7/24)", "Ofis": "Mesai saatleri",
+                   "Okul": "Mesai saatleri", "Ticari / AVM": "Mesai saatleri", "Sanayi": "Mesai saatleri", "Karma": "Mesai saatleri"}
+USAGE_MIN = 0.15                                         # faturadan türetilen işletme katsayısının alt sınırı (sağduyu)
 
 QUESTIONS = {
     "wall": ("Dış duvarda ısı yalıtımı (mantolama) var mı?", ["Bilmiyorum", "Yok", "Var"]),
@@ -409,6 +422,7 @@ QUESTIONS = {
     "window": ("Pencereler nasıl?", ["Bilmiyorum"] + list(WINDOW_U)),
     "system": ("Isıtma sistemi?", ["Bilmiyorum"] + list(SYSTEM_ETA)),
     "glazing": ("Cephede pencere oranı?", list(WINDOW_RATIO)),
+    "schedule": ("Bina nasıl ısıtılıyor?", ["Bilmiyorum"] + list(SCHEDULE_USAGE)),
 }
 
 
@@ -429,9 +443,11 @@ def _geometry(area_m2: float, floors: int) -> dict:
     return {"footprint": foot, "facade": facade, "volume": area_m2 * STOREY_HEIGHT_M}
 
 
-def quick_envelope(area_m2: float, floors: int, answers: dict, h_eff: float | None = None) -> QuickResult:
-    """5 cevap + alan/kat -> kabuk sözlüğü. h_eff (faturadan etkin ısı kaybı, W/K) verilirse bilinmeyen/yalıtımsız
-    bileşenler ve hava değişimi, toplam H = h_eff olacak biçimde ölçeklenir."""
+def quick_envelope(area_m2: float, floors: int, answers: dict, h_eff: float | None = None,
+                   use_type: str | None = None) -> QuickResult:
+    """Cevaplar + alan/kat -> kabuk sözlüğü. h_eff (faturadan etkin ısı kaybı, W/K) verilirse bilinmeyen/yalıtımsız
+    bileşenler ve hava değişimi, H × işletme katsayısı = h_eff olacak biçimde ölçeklenir. Ölçek alt sınıra dayanırsa
+    (fatura tipik kabuğun öngördüğünden çok düşük) kalan fark işletme katsayısına yazılır ve söylenir."""
     if area_m2 <= 0:
         raise EnvelopeError("Brüt alan girilmemiş")
     g = _geometry(area_m2, floors)
@@ -455,9 +471,14 @@ def quick_envelope(area_m2: float, floors: int, answers: dict, h_eff: float | No
         unknown.append(len(elements) - 1)
         est.append("Pencere U")
     eta = SYSTEM_ETA.get(answers.get("system") or "", SYSTEM_ETA["Standart kazan"])
+    sched = answers.get("schedule")
+    if sched not in SCHEDULE_USAGE:
+        sched = SCHEDULE_BY_USE.get(use_type or "", "Sürekli (7/24)")
+        est.append(f"İşletme düzeni ({sched.lower()}, kullanım tipinden)")
+    usage = SCHEDULE_USAGE[sched]
     env = {"volume_m3": round(g["volume"], 0), "ach": ACH_INITIAL, "eta": eta, "elements": elements,
            "targets": dict(QUICK_TARGETS), "insulation_lambda": QUICK_LAMBDA,
-           "eta_new": QUICK_ETA_NEW if eta < QUICK_ETA_NEW else None, "quick": dict(answers)}
+           "eta_new": QUICK_ETA_NEW if eta < QUICK_ETA_NEW else None, "quick": dict(answers), "usage": usage}
     est.append("Hava değişimi")
     if not h_eff or h_eff <= 0:
         return QuickResult(env, False, None, est, "Faturayla kalibre edilmedi (konum, hava verisi ve 12+ ay doğalgaz gerekir): tipik değerler kullanıldı.")
@@ -466,7 +487,8 @@ def quick_envelope(area_m2: float, floors: int, answers: dict, h_eff: float | No
     flexible = hl.h_total - known
     if flexible <= 0:
         return QuickResult(env, False, None, est, "Ölçeklenecek bilinmeyen bileşen yok.")
-    k = (h_eff - known) / flexible
+    target = h_eff / usage
+    k = (target - known) / flexible
     lo, hi = CAL_BOUNDS
     clipped = min(max(k, lo), hi)
     for i in unknown:
@@ -475,7 +497,15 @@ def quick_envelope(area_m2: float, floors: int, answers: dict, h_eff: float | No
         e.pop("layers", None)
     env["ach"] = env["ach"] * clipped
     c = lambda v: f"{v:.2f}".replace(".", ",")
-    note = (f"Bilinmeyen bileşenler faturadan ölçeklendi (katsayı {c(clipped)})." if k == clipped else
-            f"Fatura tipik değerlerden çok farklı (katsayı {c(k)}, {c(lo)}-{c(hi)} ile sınırlandı): doğalgazda sıcak su/pişirme olabilir "
-            "ya da cevaplar gözden geçirilmeli.")
+    if k == clipped:
+        note = f"Bilinmeyen bileşenler faturadan ölçeklendi (katsayı {c(clipped)}, işletme katsayısı {c(usage)})."
+    elif k < lo:
+        h_now = heat_loss(env).h_total
+        env["usage"] = max(min(h_eff / h_now, 1.0), USAGE_MIN)
+        note = (f"Fatura, bu alan ve kabuk için beklenenden çok düşük: kabuk alt sınıra kadar ölçeklendi (katsayı {c(lo)}), kalan fark "
+                f"işletme katsayısına yazıldı ({c(usage)} → {c(env['usage'])}). Bina kısmen ya da aralıklı ısıtılıyor olabilir "
+                "(laboratuvar, salon, mesai dışı kapalı) ya da brüt alan fazla girilmiş olabilir. Önlemlerin göreli etkisi değişmez.")
+    else:
+        note = (f"Fatura tipik değerlerden çok yüksek (katsayı {c(k)}, {c(hi)} ile sınırlandı): doğalgazda sıcak su/pişirme olabilir "
+                "ya da cevaplar gözden geçirilmeli.")
     return QuickResult(env, True, clipped, est, note)

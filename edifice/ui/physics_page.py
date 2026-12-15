@@ -66,7 +66,7 @@ class PhysicsPage:
         self.env = store.load_envelope(project.building_id) if store is not None else {}
         self.widget, lay = _page()
         lay.addWidget(header("Projeler", "Fizik modeli: bina kabuğu ve dönüşüm paketleri",
-                             "5 soruyu cevaplayın; duvar, çatı ve pencere alanları bina bilgisinden, ısı kaybı faturadan otomatik bulunur. "
+                             "6 kısa soruyu cevaplayın; duvar, çatı ve pencere alanları bina bilgisinden, ısı kaybı faturadan otomatik bulunur. "
                              "Önlemlerin birleşik etkisi fizikten hesaplanır, tasarruf ölçülen doğalgaza uygulanır. "
                              "Proje/etüt verisi varsa 'Gelişmiş girdiler'den ayrıntı girilebilir. Bu TS 825 / EN ISO 52016-1 hesabı değildir."))
         quick = Panel("Hızlı kurulum", "Bilmediğiniz soruya 'Bilmiyorum' deyin: o bileşen faturadan tahmin edilir")
@@ -257,7 +257,7 @@ class PhysicsPage:
         eta = ev.SYSTEM_ETA.get(quick.get("system") or "", ev.SYSTEM_ETA["Standart kazan"])
         h_eff = ev.effective_hlc_from_slope(slope, eta) if slope else None
         try:
-            qr = ev.quick_envelope(b.floor_area_m2, b.floors, quick, h_eff)
+            qr = ev.quick_envelope(b.floor_area_m2, b.floors, quick, h_eff, b.use_type)
         except ev.EnvelopeError:
             return {}, None
         return qr.env, qr
@@ -271,7 +271,7 @@ class PhysicsPage:
             slope = m[1] if m else None
         env, qr = self.effective_env(slope)
         if not env:
-            self.out.lay.addWidget(muted("Başlamak için yukarıdaki 5 soruyu cevaplayıp 'Otomatik oluştur ve hesapla'ya basın."))
+            self.out.lay.addWidget(muted("Başlamak için yukarıdaki soruları cevaplayıp 'Otomatik oluştur ve hesapla'ya basın."))
             return
         if qr is not None:
             self.out.lay.addWidget(muted(f"Hızlı kurulum: {qr.note} Tahmini olanlar: {', '.join(qr.estimated)}. "

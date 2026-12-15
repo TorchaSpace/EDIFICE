@@ -264,6 +264,10 @@ def parameter_rows(a) -> list[tuple]:
          f"19 cm tuğla / 15 cm betonarme · η {' / '.join(f'{x:.2f}' for x in ev.SYSTEM_ETA.values())} · n {ev.ACH_INITIAL} 1/h · {ev.STOREY_HEIGHT_M} m · %15/25/40",
          [], "varsayım",
          "Yalnız başlangıç noktasıdır: 'Yok/Bilmiyorum' cevaplı bileşenler ve hava değişimi ölçülen doğalgazdan (ters model) ölçeklenir. Kalibrasyon yoksa sonuç yön göstericidir."),
+        ("Hızlı kurulum", "İşletme katsayısı (sürekli / mesai / kısmi)", " / ".join(f"{u:.2f}" for u in ev.SCHEDULE_USAGE.values()),
+         [], "varsayım",
+         "Aralıklı ya da kısmi ısıtılan binada derece-gün ihtiyacının harcanan payı; cevap yoksa kullanım tipinden seçilir. EN ISO 13790 aralıklı "
+         "ısıtma düzeltmesi fikrine dayanır, katsayılar standarttan alınmadı. Faturayla kalibrasyonda kabuk alt sınıra dayanırsa kalan fark buraya yazılır."),
         ("Su", "Akış katsayısı e, arıtma verimi η, kişi başı klozet / gri su", f"{wt.GUIDE_RUNOFF} · {wt.GUIDE_EFFICIENCY} · {wt.GUIDE_TOILET_L:.0f} / {wt.GUIDE_GREY_L:.0f} L/gün",
          ["CSB_YAGMUR"], "birincil", "Kılavuzun örnek değerleri (eğimli pürüzlü çatı; 100 kişilik temel yaklaşım). Çatı türüne göre TS 825 değil TS EN 16941-1 Çizelge 2 geçerlidir."),
     ]

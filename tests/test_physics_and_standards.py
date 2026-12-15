@@ -363,3 +363,25 @@ def test_water_quick_defaults_only_need_rainfall():
     assert not rep.ok and rep.missing == ["Yıllık yağış (MGM il ortalaması)"]
     rep = water.assess({**d, "precip_mm": 400}, measured_water_m3=p.kpis().water_m3)
     assert rep.ok and rep.nonpotable_m3 and rep.total_saving_m3 > 0
+
+
+def test_quick_usage_factor_default_and_low_bill_goes_to_usage():
+    """İşletme katsayısı: cevap yoksa kullanım tipinden; fatura kabuğun alt sınırının da altındaysa fark işletme katsayısına
+    yazılır ve model faturayı yine tutturur (yapay sayılarla)."""
+    from edifice.engine import envelope as ev
+    ans = {"wall": "Yok", "roof": "Bilmiyorum", "window": "Bilmiyorum", "system": "Standart kazan", "glazing": "Orta"}
+    office = ev.quick_envelope(5000, 4, ans, use_type="Ofis")
+    home = ev.quick_envelope(5000, 4, ans, use_type="Konut")
+    assert office.env["usage"] == 0.75 and home.env["usage"] == 1.0
+    assert ev.annual_delivered(office.env, 2000) == pytest.approx(0.75 * ev.annual_delivered(home.env, 2000))
+    h_typ = ev.heat_loss(home.env).h_total
+    low = ev.quick_envelope(5000, 4, {**ans, "schedule": "Sürekli (7/24)"}, h_eff=0.1 * h_typ)
+    assert low.calibrated and low.env["usage"] < 1.0 and "işletme katsayısı" in low.note
+    assert ev.heat_loss(low.env).h_total * ev.usage_factor(low.env) == pytest.approx(0.1 * h_typ, rel=1e-6)
+    ok = ev.quick_envelope(5000, 4, {**ans, "schedule": "Mesai saatleri"}, h_eff=0.6 * h_typ)
+    assert ev.heat_loss(ok.env).h_total * ev.usage_factor(ok.env) == pytest.approx(0.6 * h_typ, rel=1e-6)
+    # önlemlerin göreli etkisi işletme katsayısından bağımsız
+    m = [{"type": "boiler", "eta_new": 0.95}]
+    r1 = 1 - ev.annual_delivered(ev.apply_measures(office.env, m), 2000) / ev.annual_delivered(office.env, 2000)
+    r2 = 1 - ev.annual_delivered(ev.apply_measures(home.env, m), 2000) / ev.annual_delivered(home.env, 2000)
+    assert r1 == pytest.approx(r2)
