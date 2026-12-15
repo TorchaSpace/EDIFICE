@@ -30,6 +30,7 @@ from .weather_loader import WeatherLoader
 from .assistant_chat import ChatPage, ChatState, TrainingPage
 from .projects_page import ProjectsTrackerPage
 from .physics_page import OptimizationPage, PhysicsPage, WaterPage
+from .validation_page import ValidationPage
 from .tabs_page import ComingSoonPage, ReportPage, TabsPage
 from .portfolio import AssistantPage, EsgPage, FinancePage, PortfolioPage, summarize
 from .settings_page import SettingsPage
@@ -45,7 +46,7 @@ KEYWORDS = {"Genel Bakış": "özet dashboard kpi sağlık skoru enerji sınıf�
             "Güneş enerjisi (GES)": "güneş solar panel pv çatı", "Birim fiyat analizi": "kwh fiyat tarife",
             "Yük profili ve tarife": "saatlik sayaç pik t1 t2 t3", "Teşvik bulucu": "hibe kredi destek",
             "Finansman karması": "kredi özkaynak", "Sohbet": "yapay zeka soru", "Karbon ve hedefler": "esg crrem emisyon",
-            "Rapor": "pdf excel esg ekb", "Kaynaklar ve Yöntem": "kaynakça formül varsayım", "Ayarlar": "varsayım tarife emisyon yedek"}
+            "Rapor": "pdf excel esg ekb", "Kaynaklar ve Yöntem": "kaynakça formül varsayım", "Model doğrulama": "doğrulama test eğitim hata cvrmse ashrae", "Ayarlar": "varsayım tarife emisyon yedek"}
 
 TR_MONTHS = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"]
 
@@ -256,6 +257,7 @@ class MainWindow(QMainWindow):
                     "Sohbet": ChatPage(project, self.store, self.chat_state, self._all_projects, self.run_action),
                     "Kaynaklar ve Yöntem": MethodPage(project, self.store),
                     "Fizik modeli": PhysicsPage(project, self.store),
+                    "Model doğrulama": ValidationPage(project, self._all_projects),
                     "Ayarlar": SettingsPage(project, self.store, self._settings_saved)}
         sub = self.sub
         sub["Eğitim"] = TrainingPage(self.store, sub["Sohbet"].reload_ai)
@@ -274,7 +276,8 @@ class MainWindow(QMainWindow):
                                                       "olduğundan sonraki fazda eklenecek.")),
                       ("Sürdürülebilirlik", TabsPage([("Karbon ve hedefler", EsgPage(self.store, self.open_building)), ("Sertifikalar", CertificatesPage(project, self.store))])),
                       ("Raporlar", TabsPage([("Rapor", self.report_page),
-                                             ("Kaynaklar ve Yöntem", sub["Kaynaklar ve Yöntem"])])),
+                                             ("Kaynaklar ve Yöntem", sub["Kaynaklar ve Yöntem"]),
+                                             ("Model doğrulama", sub["Model doğrulama"])])),
                       ("Ayarlar", TabsPage([("Ayarlar", sub["Ayarlar"])]))]
         self.idx = {n: i for i, (n, _) in enumerate(self.pages)}
         self._start_weather(project)
@@ -607,6 +610,9 @@ class MainWindow(QMainWindow):
         ph = self.sub.get("Fizik modeli")
         if ph is not None:
             ph.set_dd(dd or {})
+        vp = self.sub.get("Model doğrulama")
+        if vp is not None:
+            vp.set_dd(dd or {})
         mp = self.sub.get("Kaynaklar ve Yöntem")
         if mp is not None and hasattr(mp, "set_weather"):
             mp.set_weather(bool(dd))

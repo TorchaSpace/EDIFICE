@@ -123,7 +123,8 @@ def test_period_rows_with_type_labels(tmp_path):
     ws = wb.active
     ws.append(["TESİS", "YIL", "AY", "TÜR", "MİKTAR (kWh)", "TÜR", "MİKTAR (M3)", "TÜR", "MİKTAR (kg)"])
     for m, a in enumerate(AYLAR[:6], start=1):
-        ws.append(["Merkez", 2024, a, "ELEKTRİK", 1000 * m, "DOĞALGAZ", 10 * m, "Fuel Oil", 5])
+        ws.append(["Merkez", 2024, a, "ELEKTRİK", 1000 * m, "DOĞALGAZ", 10 * m, "Fuel Oil", 5, None, "Doğalgaz", 8250])
+    ws.cell(1, 11, "Katsayılar")                 # yan tablo: başlığı miktar değil, okunmamalı
     wb.save(p)
     res = parse_files([str(p)])
     by = {s.utility: s for s in res.series}

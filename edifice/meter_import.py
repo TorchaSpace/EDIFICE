@@ -340,6 +340,9 @@ def _parse_period_rows(rows, sheet, src) -> list[MeterSeries]:
         for j, c in enumerate(r[:-1]):
             if not isinstance(c, str) or j in (yc, mc, loc):
                 continue
+            hnext = norm(rows[hdr][j + 1]) if j + 1 < len(rows[hdr]) else ""
+            if not (_unit_in(hnext) or any(w in hnext for w in ("miktar", "tuketim", "deger", "kg", "lt"))):
+                continue                     # başlığı miktar olmayan yan tablolar (dönüşüm katsayısı vb.) okunmaz
             v = parse_number(r[j + 1])
             if v is None:
                 continue
@@ -351,6 +354,9 @@ def _parse_period_rows(rows, sheet, src) -> list[MeterSeries]:
                 continue
             unit = _unit_in(rows[hdr][j + 1] if j + 1 < len(rows[hdr]) else "") or ("m³" if u != UtilityType.ELECTRICITY else "kWh")
             s = series.setdefault((place, u), MeterSeries(f"{place}", u, src, "dönem satırı", native_unit=unit))
+            if (int(y), m) in s.consumption:
+                s.warnings.append(f"{s.name} {m}/{int(y)} {u.value}: satır {i}'de ikinci kez geçiyor; ilk değer kullanıldı.")
+                continue
             s.consumption[(int(y), m)] = _to_app_unit(u, unit, v)
     out = list(series.values())
     for s in out:
