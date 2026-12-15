@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS opportunities (
 CREATE TABLE IF NOT EXISTS projects (
   building_id INTEGER NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,
   code TEXT NOT NULL, status TEXT NOT NULL, year INTEGER NOT NULL, PRIMARY KEY (building_id, code));
+CREATE TABLE IF NOT EXISTS forecasts (building_id INTEGER NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,
+  utility TEXT NOT NULL, year INTEGER NOT NULL, month INTEGER NOT NULL, predicted REAL, lo REAL, hi REAL, created TEXT, model TEXT,
+  digest TEXT, PRIMARY KEY (building_id, utility, year, month));
 CREATE TABLE IF NOT EXISTS name_aliases (alias TEXT PRIMARY KEY, building_id INTEGER NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,
   label TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS weather (lat REAL NOT NULL, lon REAL NOT NULL, year INTEGER NOT NULL, month INTEGER NOT NULL,
@@ -444,6 +447,20 @@ class Store:
                 "INSERT INTO equipment (building_id,category,name,year_installed,condition,notes) VALUES (?,?,?,?,?,?)",
                 [(bid, e.category, e.name, e.year_installed, e.condition, e.notes) for e in equipment])
         return bid
+
+    # ---- kilitli tahminler: bir kez yazılır, asla güncellenmez (INSERT OR IGNORE)
+    def lock_forecasts(self, bid: int, forecasts) -> int:
+        with self.conn:
+            cur = self.conn.executemany("INSERT OR IGNORE INTO forecasts VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                        [(bid, f.utility.value, f.year, f.month, f.predicted, f.lo, f.hi, f.created, f.model, f.digest)
+                                         for f in forecasts])
+        return cur.rowcount
+
+    def load_forecasts(self, bid: int):
+        from .engine.forecast_track import Forecast
+        return [Forecast(UtilityType(u), y, m, p, lo, hi, c, mo, d) for u, y, m, p, lo, hi, c, mo, d in self.conn.execute(
+            "SELECT utility, year, month, predicted, lo, hi, created, model, digest FROM forecasts WHERE building_id=? "
+            "ORDER BY year, month, utility", (bid,))]
 
     # ---- sayaç/seri adı -> bina eşleştirmeleri (kurum tablolarında aynı bina farklı adlarla geçer)
     def load_aliases(self) -> dict[str, int]:

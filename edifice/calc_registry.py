@@ -57,6 +57,8 @@ CALCULATIONS: list[tuple[str, str, str, str, str, str]] = [
      "Olasılıksal duyarlılık analizi (AB 244/2012 duyarlılık gereğinin genişletmesi); dağılımlar VARSAYIM", "Öneri aralıkları + Ayarlar", "engine/montecarlo.py"),
     ("changepoint", "Hava dışı basamak tespiti", "E_m = a + b·HDD + c·CDD + Σ s_j·[t ≥ k_j]; ileri seçim, F ≥ 12 ve |s| ≥ %5",
      "Değişim noktası regresyonu (genel istatistik yöntemi; eşikler VARSAYIM)", "Ölçülen aylık tüketim + hava", "engine/changepoint.py"),
+    ("forecast_track", "Kilitli tahmin takibi (ileriye dönük doğrulama)", "Son 24 ay: E = a + b·HDD + c·CDD; normal yıl havasıyla sonraki 3 ay, ±1,96·σ; bir kez yazılır (INSERT OR IGNORE), fatura gelince hata ve aralık isabeti",
+     "Ileriye dönük (prospektif) model doğrulaması; aralık hava belirsizliğini içermez", "Ölçülen tüketim + hava", "engine/forecast_track.py"),
     ("errors", "Tahmin hatası ölçütleri", "CV(RMSE), NMBE, MAPE, R²", "ASHRAE G14 tanımlarının yaygın aktarımı (doğrulanmadı)", "Model vs ölçüm", "engine/stats.py"),
     ("npv", "NPV, IRR, geri ödeme", "NPV = −C_0 + Σ S·((1+e)(1−d))^(t−1) / (1+r)^t", "AB 244/2012 Ek I (reel iskonto, ≥20 yıl, duyarlılık)", "Tasarruf + Ayarlar",
      "engine/finance.py"),

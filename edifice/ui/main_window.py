@@ -257,7 +257,8 @@ class MainWindow(QMainWindow):
                     "Sohbet": ChatPage(project, self.store, self.chat_state, self._all_projects, self.run_action),
                     "Kaynaklar ve Yöntem": MethodPage(project, self.store),
                     "Fizik modeli": PhysicsPage(project, self.store),
-                    "Model doğrulama": ValidationPage(project, self._all_projects),
+                    "Model doğrulama": ValidationPage(project, self._all_projects,
+                                                       lambda bid=project.building_id: self.store.load_forecasts(bid) if bid is not None else []),
                     "Ayarlar": SettingsPage(project, self.store, self._settings_saved)}
         sub = self.sub
         sub["Eğitim"] = TrainingPage(self.store, sub["Sohbet"].reload_ai)
@@ -609,6 +610,13 @@ class MainWindow(QMainWindow):
             from .. import weather as _wx                              # (NOAA istasyon verisi başka kaynakla karıştırılmaz)
             dd = _wx.merge_recent(dd, self.store.load_weather_daily(b.lat, b.lon))
         self._dd = dd
+        if dd and status == "ok" and self.project.building_id is not None:   # gelecek ayların tahminini kilitle (bir kez yazılır)
+            try:
+                from ..engine.forecast_track import make
+                self.store.lock_forecasts(self.project.building_id, make(self.project, dd))
+            except Exception:                                              # tahmin kilitlenemese de uygulama akışı sürer
+                import logging
+                logging.getLogger("edifice").exception("kilitli tahmin yazılamadı")
         wn = normalize(self.project, dd) if dd else None
         ov = self.sub.get("Genel Bakış")
         if ov is not None and hasattr(ov, "set_weather"):

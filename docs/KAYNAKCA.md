@@ -35,6 +35,8 @@ Bu dosya `edifice/evidence.py` kaydından üretilir (`python tools/make_docs.py`
 | Finans | Enerji fiyat artışı | %3,0 (reel) | Varsayım | - | Kaynak yok; duyarlılık tablosunda %0 senaryosu var. |
 | Finans | Analiz süresi | 20 yıl | Kaynak okundu | EU244 | AB 244/2012: ticari konut dışı binalar için 20 yıl, konut ve kamu binaları için 30 yıl. |
 | Finans | Tasarruf kaybı | %0,5/yıl | İkincil aktarım | PERSISTENCE | Donanım değişikliği için doğrudan veri yok; işletme önlemleri çok daha hızlı erir (SMUD: %10,5 → %8, 2 yılda). |
+| Doğrulama | Hava modelinin gerçek binalardaki sapması (elektrik) | medyan aylık CV(RMSE) %12,5 · yıllık |NMBE| %6,2 · ölçütü geçen %38 | Kaynak okundu | BDG2 | 1.086 bina, görülmemiş yıl. Kalıcı değişim (basamak) olmayan 632 binada geçme %57, medyan CV %10,3. Kullanım tipine göre medyan CV: hastane %8,9, ofis %10,2, eğitim %12,0, konut/yurt %13,1, toplanma %21,3. 'Geçen yılın aynı ayı' tahmini %13,1. |
+| Doğrulama | Hava modelinin gerçek binalardaki sapması (doğalgaz) | medyan aylık CV(RMSE) %62 · yıllık |NMBE| %28 (tek eğitim yılı) | Kaynak okundu | BDG2 | 141 sayaç; 98'i 2017'de hava dışı ~%40 düşüş yaşayan tek kampüsten. Bu kampüs hariç (43): medyan CV %30, yıllık %10. Model binaların %77'sinde 'geçen yıl aynı ay' tahmininden iyi. Tek yıllık eğitim gazda yetersiz: ≥3 yıl veri istenmeli. |
 | Finans | Monte Carlo belirsizlik dağılımları | üçgen tasarruf aralığı, CAPEX ×0,85–1,30, iskonto ±2 puan, fiyat artışı 0–2× | Varsayım | - | Kârlı olma olasılığı ve P10/P50/P90 bu dağılımlardan çıkar (engine/montecarlo.py); önlemler bağımsız sayılır. Biçimler kaynaktan değil, belirsizliği göstermek için seçildi. |
 | Finans | Yatırım maliyetleri (₺/m²) | Öneri kataloğunda | Varsayım | - | Resmî bir yenileme birim fiyatı bulunamadı; teklif ya da keşifle değiştirin. Bağlam için paket yatırımı, 2026 yeniden inşa birim maliyetiyle (YAPI2026) oranlanır. |
 | Hızlı kurulum | Pencere U (tek / çift / Low-E) | 4,63 / 2,56 / 1,80 W/m²K | İkincil aktarım | ALTUN2020 | Türkiye'de bir referans bina modelindeki cam senaryoları (4 mm tek cam PVC, 16-4-16 çift cam, 12-4-12 Low-E). Stok ölçümü değildir. |
@@ -79,6 +81,14 @@ Open-Meteo Historical Weather API (günlük ortalama sıcaklık, geçmiş hava v
 Hava verisi hizmeti belgesi; veri yeniden analiz tabanlıdır, istasyon ölçümü değildir. Ücretsiz kullanım ticari olmayan amaçlıdır; ticari dağıtımda ücretli plan ya da kendi barındırma gerekir.
 
 https://open-meteo.com/en/docs/historical-weather-api
+
+### BDG2 (Kaynak okundu)
+
+Miller, C. vd. (2020). The Building Data Genome Project 2, energy meter data from the ASHRAE Great Energy Predictor III competition. Scientific Data 7, 368 (CC BY 4.0; repo commit 9b97ccb).
+
+Uygulamanın kendi doğrulama kodu (model_check.temporal) 2016 eğitim / 2017 test ile 1.086 elektrik ve 141 gaz sayacında çalıştırıldı (2026-12-15).
+
+https://github.com/buds-lab/building-data-genome-project-2
 
 ### NOAA_GHCN (Kaynak okundu)
 
