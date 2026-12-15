@@ -47,18 +47,22 @@ class WeatherNorm:
 
 
 def _fit(y: np.ndarray, hdd: np.ndarray, cdd: np.ndarray):
+    """a + b·HDD + c·CDD, b, c ≥ 0 (kısıtlı en küçük kareler). Yalnız 4 etkin küme olduğu için hepsi denenir ve
+    kısıtı sağlayan en küçük hata kareli çözüm seçilir (tam NNLS; iki eğim birden negatifken ikisini birden atmak
+    yanlış sonuç verebiliyordu, bağımsız sınamada yakalandı)."""
     cols = [np.ones_like(y), hdd, cdd]
-    active = [0, 1, 2]
-    for _ in range(3):
+    full, best = [float(y.mean()), 0.0, 0.0], float(((y - y.mean()) ** 2).sum())
+    for active in ([0, 1], [0, 2], [0, 1, 2]):
         X = np.column_stack([cols[i] for i in active])
         beta, *_ = np.linalg.lstsq(X, y, rcond=None)
-        neg = [i for i, b in zip(active, beta) if i > 0 and b < 0]
-        if not neg:
-            break
-        active = [i for i in active if i not in neg]
-    full = [0.0, 0.0, 0.0]
-    for i, b in zip(active, beta):
-        full[i] = float(b)
+        if any(b < 0 for i, b in zip(active, beta) if i > 0):
+            continue
+        cand = [0.0, 0.0, 0.0]
+        for i, b in zip(active, beta):
+            cand[i] = float(b)
+        sse = float(((y - (cand[0] + cand[1] * hdd + cand[2] * cdd)) ** 2).sum())
+        if sse < best - 1e-9 * max(best, 1.0):
+            full, best = cand, sse
     pred = full[0] + full[1] * hdd + full[2] * cdd
     ss_res = float(((y - pred) ** 2).sum())
     ss_tot = float(((y - y.mean()) ** 2).sum())
@@ -70,7 +74,7 @@ def normal_year(dd: dict, until_year: int) -> dict[int, tuple[float, float]]:
     """Ay -> (HDD, CDD) son NORMAL_YEARS tam yılın ortalaması."""
     out = {}
     for m in range(1, 13):
-        vals = [dd[(y, m)] for y in range(until_year - NORMAL_YEARS, until_year + 1) if (y, m) in dd and dd[(y, m)][2] >= 27]
+        vals = [dd[(y, m)] for y in range(until_year - NORMAL_YEARS + 1, until_year + 1) if (y, m) in dd and dd[(y, m)][2] >= 27]
         if vals:
             out[m] = (sum(v[0] for v in vals) / len(vals), sum(v[1] for v in vals) / len(vals))
     return out

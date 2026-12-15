@@ -73,7 +73,7 @@ def measure(project, dd: dict, completed: dict[str, tuple[int, int]]) -> list[MV
             yv = np.array([pre[k] for k in ks])
             (a, b, c), r2 = _fit(yv, np.array([dd[k][0] for k in ks]), np.array([dd[k][1] for k in ks]))
             pred_pre = np.array([a + b * dd[k][0] + c * dd[k][1] for k in ks])
-            dof = max(len(yv) - 3, 1)
+            dof = max(len(yv) - (1 + (b > 0) + (c > 0)), 1)   # p = modelde kalan parametre sayısı
             rmse = math.sqrt(float(((yv - pred_pre) ** 2).sum()) / dof)
             res.cv_rmse = rmse / float(yv.mean())
             res.nmbe = float((yv - pred_pre).sum()) / (dof * float(yv.mean()))
