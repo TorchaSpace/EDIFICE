@@ -31,7 +31,7 @@ def test_physics_page_saves_and_computes_packages():
     bid = store.seed_demo()
     p = store.load_project(bid)
     page = PhysicsPage(p, store)
-    assert "5 soruyu" in _texts(page)                                      # boşken uydurmaz, hızlı kuruluma yönlendirir
+    assert "soruları cevaplayıp" in _texts(page)                                      # boşken uydurmaz, hızlı kuruluma yönlendirir
     env = {"volume_m3": 9000, "ach": 0.8, "eta": 0.85, "insulation_lambda": 0.035, "eta_new": 0.95,
            "targets": {"wall": 0.5, "window": 1.6}, "costs": {"wall": 900},
            "elements": [{"name": "Duvar", "kind": "wall", "area": 1200, "layers": [[0.2, 0.5]]},
