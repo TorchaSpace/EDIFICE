@@ -106,10 +106,13 @@ class PhysicsPage:
         self.ach = _spin(-0.01, 20, 2, 0.05, e.get("ach") if e.get("ach") is not None else -0.01, " 1/h")
         self.eta = _spin(0, 1.2, 2, 0.01, e.get("eta") or 0)
         self.tb = _spin(0, 0.5, 3, 0.01, e.get("thermal_bridge_du") or 0, " W/m²K")
+        self.eta_meas = _spin(0, 1.2, 3, 0.005, e.get("eta_measured") or 0)
         g.addWidget(field("Isıtılan hacim", self.vol), 0, 0)
         g.addWidget(field("Hava değişim sayısı", self.ach, "Ölçüm (blower door) ya da tahmin; EN 16798 debisinden türetme henüz yok."), 0, 1)
         g.addWidget(field("Isıtma sistemi mevsimsel verimi", self.eta, "0-1 (yoğuşmalı kazanda alt ısıl değere göre 1'i aşabilir)."), 0, 2)
         g.addWidget(field("Isı köprüsü eki ΔU", self.tb, "Opak alana toptan ek; bilinmiyorsa boş."), 0, 3)
+        g.addWidget(field("Ölçülen kazan (yanma) verimi", self.eta_meas,
+                          "Baca gazı analizinden, 0-1. Girilirse 'Yoğuşmalı kazan' önerisinin tasarrufu literatür yerine bu ölçümden hesaplanır."), 4, 1)
         tg = e.get("targets") or {}
         self.t_wall = _spin(0, 5, 2, 0.05, tg.get("wall") or 0, " W/m²K")
         self.t_roof = _spin(0, 5, 2, 0.05, tg.get("roof") or 0, " W/m²K")
@@ -210,7 +213,7 @@ class PhysicsPage:
                 errs.append(f"Satır {r + 1}: sayı okunamadı")
             els.append(el)
         v = lambda s: s.value() if s.value() > s.minimum() else None
-        env = {"elements": els, "volume_m3": v(self.vol), "ach": v(self.ach), "eta": v(self.eta),
+        env = {"elements": els, "volume_m3": v(self.vol), "ach": v(self.ach), "eta": v(self.eta), "eta_measured": v(self.eta_meas),
                "thermal_bridge_du": v(self.tb) or 0.0, "insulation_lambda": v(self.lam), "eta_new": v(self.eta_new), "ach_new": v(self.ach_new),
                "targets": {k: s.value() for k, s in (("wall", self.t_wall), ("roof", self.t_roof), ("floor", self.t_floor), ("window", self.t_win)) if s.value() > 0},
                "costs": {k: s.value() for k, s in (("wall", self.c_wall), ("roof", self.c_roof), ("floor", self.c_floor), ("window", self.c_win),
@@ -219,6 +222,8 @@ class PhysicsPage:
 
     def quick_save(self):
         env = {"quick": {k: cb.currentText() for k, cb in self.q.items()}}
+        if self.env.get("eta_measured"):
+            env["eta_measured"] = self.env["eta_measured"]   # ölçüm, hızlı kurulumda kaybolmasın
         if self.env.get("water"):
             env["water"] = self.env["water"]
         self.env = env

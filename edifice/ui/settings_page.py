@@ -122,7 +122,8 @@ class SettingsPage:
         lay.addWidget(fp)
 
         cat = Panel("Dönüşüm önerileri kataloğu", "Her öneri için beklenen tasarruf oranı ve birim yatırım maliyeti")
-        self.table = QTableWidget(len(project.opportunities), 6)
+        self.catalog = store.load_opportunities()       # genel katalog (binaya özgü ölçüm düzeltmeleri değil)
+        self.table = QTableWidget(len(self.catalog), 6)
         self.table.setHorizontalHeaderLabels(["Öneri", "Kategori", "Etkilediği kalem", "Tasarruf oranı", "Literatür aralığı", "Yatırım (₺/m²)"])
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(QHeaderView.Stretch)
@@ -135,10 +136,10 @@ class SettingsPage:
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
         self.table.setFocusPolicy(Qt.NoFocus)
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.table.setFixedHeight(46 + 56 * len(project.opportunities))
+        self.table.setFixedHeight(46 + 56 * len(self.catalog))
         self.opp_widgets = []
         names = {"electricity": "Elektrik", "gas": "Doğalgaz"}
-        for r, o in enumerate(project.opportunities):
+        for r, o in enumerate(self.catalog):
             name = QLineEdit(o.name)
             name.setObjectName("cellInput")
             pct = _spin(o.saving_pct * 100, 0, 90, 1, " %")

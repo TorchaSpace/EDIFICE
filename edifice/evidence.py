@@ -258,6 +258,9 @@ def parameter_rows(a) -> list[tuple]:
          "1.086 bina, görülmemiş yıl. Kalıcı değişim (basamak) olmayan 632 binada geçme %57, medyan CV %10,3. Kullanım tipine göre medyan CV: hastane %8,9, ofis %10,2, eğitim %12,0, konut/yurt %13,1, toplanma %21,3. 'Geçen yılın aynı ayı' tahmini %13,1."),
         ("Doğrulama", "Hava modelinin gerçek binalardaki sapması (doğalgaz)", "medyan aylık CV(RMSE) %62 · yıllık |NMBE| %28 (tek eğitim yılı)", ["BDG2"], "birincil",
          "141 sayaç; 98'i 2017'de hava dışı ~%40 düşüş yaşayan tek kampüsten. Bu kampüs hariç (43): medyan CV %30, yıllık %10. Model binaların %77'sinde 'geçen yıl aynı ay' tahmininden iyi. Tek yıllık eğitim gazda yetersiz: ≥3 yıl veri istenmeli."),
+        ("Öneri", "Ölçülen kazan verimiyle kazan değişimi", "tasarruf = 1 − (η_yanma − 0…0,10) / 0,886", ["MNCEE_BOILER"], "varsayım",
+         "Binada baca gazı ölçümü varsa (Fizik modeli > Gelişmiş girdiler) 'Yoğuşmalı kazan' önerisi literatür aralığı yerine bundan hesaplanır. "
+         "Yanma verimi − mevsimsel verim farkı 0/5/10 puan VARSAYIMDIR; yeni kazan verimi MnCEE saha ortalaması."),
         ("Finans", "Monte Carlo belirsizlik dağılımları", "üçgen tasarruf aralığı, CAPEX ×0,85–1,30, iskonto ±2 puan, fiyat artışı 0–2×", [], "varsayım",
          "Kârlı olma olasılığı ve P10/P50/P90 bu dağılımlardan çıkar (engine/montecarlo.py); önlemler bağımsız sayılır. Biçimler kaynaktan değil, belirsizliği göstermek için seçildi."),
         ("Finans", "Yatırım maliyetleri (₺/m²)", "Öneri kataloğunda", [], "varsayım",

@@ -509,3 +509,19 @@ def quick_envelope(area_m2: float, floors: int, answers: dict, h_eff: float | No
         note = (f"Fatura tipik değerlerden çok yüksek (katsayı {c(k)}, {c(hi)} ile sınırlandı): doğalgazda sıcak su/pişirme olabilir "
                 "ya da cevaplar gözden geçirilmeli.")
     return QuickResult(env, True, clipped, est, note)
+
+
+# ---- ölçülen kazan verimiyle kazan değişimi tasarrufu (öneri kataloğundaki BOILER için) ------------------------------
+BOILER_ETA_NEW = 0.886            # yoğuşmalı kazanın sahada ölçülen ortalama verimi (MnCEE, 12 bina; ikincil)
+SEASONAL_GAP = (0.0, 0.05, 0.10)  # baca gazı (yanma) verimi − mevsimsel verim: alt / tipik / üst. VARSAYIM: yanma verimi
+                                  # anlık ölçümdür, devreye girip çıkma ve bekleme kayıplarını içermez.
+
+
+def boiler_saving_measured(eta_combustion: float) -> tuple[float, float, float]:
+    """Ölçülen yanma verimi -> kazanı yoğuşmalıyla değiştirmenin gaz tasarrufu (düşük, tipik, yüksek), 0-0,9 aralığında.
+    tasarruf = 1 − η_eski,mevsimsel / η_yeni ; η_eski,mevsimsel = η_yanma − fark."""
+    out = []
+    for gap in SEASONAL_GAP:
+        eta_old = max(0.3, float(eta_combustion) - gap)
+        out.append(min(0.9, max(0.0, 1 - eta_old / BOILER_ETA_NEW)))
+    return out[0], out[1], out[2]

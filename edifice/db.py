@@ -498,7 +498,27 @@ class Store:
             "SELECT utility,year,month,consumption,cost FROM readings WHERE building_id=? ORDER BY year,month", (bid,))]
         equipment = [Equipment(*r) for r in self.conn.execute(
             "SELECT category,name,year_installed,condition,notes FROM equipment WHERE building_id=?", (bid,))]
-        return Project(building, readings, equipment, self.load_opportunities(), self.load_assumptions(), building_id=bid)
+        return Project(building, readings, equipment, self._opportunities_for(bid), self.load_assumptions(), building_id=bid)
+
+    def _opportunities_for(self, bid: int) -> list[Opportunity]:
+        """Katalog + binaya özgü ölçüme dayalı düzeltmeler (şimdilik: ölçülen kazan verimi -> kazan değişimi tasarrufu)."""
+        from dataclasses import replace
+        opps = self.load_opportunities()
+        em = self.load_envelope(bid).get("eta_measured")
+        try:
+            em = float(em) if em else None
+        except (TypeError, ValueError):
+            em = None
+        if em and 0.3 < em < 1.2:
+            from .engine.envelope import BOILER_ETA_NEW, boiler_saving_measured
+            lo, typ, hi = boiler_saving_measured(em)
+            opps = [replace(o, saving_pct=typ, saving_low=lo, saving_high=hi, evidence=tuple(o.evidence) + ("MNCEE_BOILER",),
+                            evidence_level="ikincil",
+                            basis=(f"Bu binada ölçülen kazan yanma verimi %{em * 100:.1f}. Mevsimsel verim yanma veriminden 0-10 puan düşük "
+                                   f"varsayıldı; yeni yoğuşmalı kazan %{BOILER_ETA_NEW * 100:.1f} (MnCEE saha ölçümü) → tasarruf "
+                                   f"%{lo * 100:.0f}-{hi * 100:.0f} (tipik %{typ * 100:.0f}). Katalog aralığı eski kazanlar (%70-82) içindir."))
+                    if o.code == "BOILER" else o for o in opps]
+        return opps
 
     def seed_demo(self) -> int:
         p = Project.mock()
