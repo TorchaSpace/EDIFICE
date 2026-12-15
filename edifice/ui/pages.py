@@ -383,14 +383,14 @@ class OverviewPage:
             lay.addWidget(rp)
 
 
-def _overview_set_weather(self, wn, status):
-    fill_weather_panel(self.weather_body, wn, status)
+def _overview_set_weather(self, wn, status, source: str = ""):
+    fill_weather_panel(self.weather_body, wn, status, source)
 
 
 OverviewPage.set_weather = _overview_set_weather
 
 
-def fill_weather_panel(body, wn, status: str):
+def fill_weather_panel(body, wn, status: str, source: str = ""):
     """Hava düzeltmeli tüketim panelini doldurur. wn: WeatherNorm | None; status: ok | konum | ağ."""
     _clear_layout(body)
     if wn is None:
@@ -401,7 +401,8 @@ def fill_weather_panel(body, wn, status: str):
     conf_col = {"Yüksek": G, "Orta": AMBER, "Düşük": RED, "Yok": SUB}[wn.confidence]
     top = QHBoxLayout()
     top.addWidget(badge(f"Güven: {wn.confidence}", conf_col))
-    top.addWidget(muted(f"Normal yıl = son {wn.normal_years} yılın ortalaması · ısıtma/soğutma taban 15/22 °C (varsayım)"))
+    top.addWidget(muted(f"Normal yıl = son {wn.normal_years} yılın ortalaması · ısıtma/soğutma taban 15/22 °C (varsayım)"
+                        + (f" · Hava: {source}" if source else "")))
     top.addStretch()
     body.addLayout(top)
     t = _table(["Enerji türü", f"{wn.year} ham (MWh)", f"{wn.year} düzeltilmiş", "Ham değişim", "Düzeltilmiş değişim", "Model"], left_cols=1)

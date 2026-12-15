@@ -213,6 +213,24 @@ class SettingsPage:
         sp.lay.addLayout(brow)
         lay.addWidget(sp)
 
+        from PySide6.QtWidgets import QComboBox
+        from .weather_loader import SOURCES
+        wp = Panel("Hava verisi kaynağı", "Hava düzeltmesi, M&V ve fizik modeli geçmiş hava verisi kullanır. Open-Meteo yeniden analizdir ve "
+                   "ücretsiz planı ticari olmayan kullanım içindir. NOAA GHCN-D kamuya açık istasyon ölçümüdür (en yakın istasyon, "
+                   "150 km'ye kadar). Anlık hava ve 7 günlük tahmin her durumda Open-Meteo'dan gelir.")
+        self.wx_src = QComboBox()
+        for k, label in SOURCES.items():
+            self.wx_src.addItem(label, k)
+        cur = self.store.get_setting("weather_source", "auto")
+        self.wx_src.setCurrentIndex(max(0, self.wx_src.findData(cur)))
+
+        def _wx_changed(_i):
+            self.store.set_setting("weather_source", self.wx_src.currentData())
+            self.on_saved()
+        self.wx_src.currentIndexChanged.connect(_wx_changed)
+        wp.lay.addWidget(self.wx_src)
+        lay.addWidget(wp)
+
         import edifice as _e
         about = Panel("Hakkında ve atıflar", f"EDIFI'CE {_e.__version__} · yerel masaüstü uygulaması. Veriler bu bilgisayarda (~/.edifice) durur.")
         credits = QLabel(
@@ -220,6 +238,7 @@ class SettingsPage:
             "• Harita: © OpenStreetMap katkıda bulunanlar (ODbL); adres araması: Photon (Komoot), OpenStreetMap verisi.<br>"
             "• Hava verisi (geçmiş, anlık, tahmin): <a href='https://open-meteo.com' style='color:#0DDD96'>Open-Meteo.com</a> (CC BY 4.0). "
             "Ücretsiz plan ticari olmayan kullanım içindir.<br>"
+            "• Geçmiş hava (yedek/isteğe bağlı): NOAA NCEI, GHCN-Daily (Menne vd., 2012), AWS açık veri üzerinden; kamuya açık istasyon verisi.<br>"
             "• Güneş üretimi: PVGIS, © Avrupa Birliği, Ortak Araştırma Merkezi (JRC).<br>"
             "• CRREM yolları: kullanıcının crrem.org'dan kendi indirdiği dosya; CRREM Foundation, CRREM Global Pathways. Uygulama CRREM verisi içermez.<br>"
             "• Emisyon faktörleri, sınıf ölçeği, finans metodolojisi: Kaynaklar ve Yöntem ekranındaki kaynakça.<br>"

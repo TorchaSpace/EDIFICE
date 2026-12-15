@@ -593,14 +593,16 @@ class MainWindow(QMainWindow):
             return                          # kullanıcı bu arada başka binaya geçti
         from ..engine.weather_norm import normalize
         b = self.project.building
-        if dd and b.lat is not None:                       # arşivin gecikmesini son günlerin canlı gözlemleriyle kapat
-            from .. import weather as _wx
+        from .weather_loader import source_of
+        src = source_of(self.store, b.lat, b.lon)
+        if dd and b.lat is not None and not src.startswith("NOAA"):   # arşivin gecikmesini son günlerin canlı gözlemleriyle kapat
+            from .. import weather as _wx                              # (NOAA istasyon verisi başka kaynakla karıştırılmaz)
             dd = _wx.merge_recent(dd, self.store.load_weather_daily(b.lat, b.lon))
         self._dd = dd
         wn = normalize(self.project, dd) if dd else None
         ov = self.sub.get("Genel Bakış")
         if ov is not None and hasattr(ov, "set_weather"):
-            ov.set_weather(wn, status)
+            ov.set_weather(wn, status, src)
         cl = self.sub.get("İklim")
         if cl is not None:
             cl.set_dd(dd or {})

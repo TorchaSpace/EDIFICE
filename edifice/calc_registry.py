@@ -137,7 +137,9 @@ TOOLS: list[tuple[str, str, str]] = [
      "doğrulamak/kalibre etmek için. Masaüstü kuruluma gömmek boyutu büyütür; AWS üzerinde toplu çalıştırma daha uygun."),
     ("OpenStudio", MISSING, "EnergyPlus üzerine SDK + 'measure' altyapısı. Otomatik dönüşüm önlemlerini simülasyonda uygulamak için sunucu tarafında değerlendirilmeli; şimdilik gerekmez."),
     ("PVGIS", USED, "GES üretimi (solar.py, engine/solar_sizing.py); önbellekli."),
-    ("MGM iklim verileri", MISSING, "Şu an Open-Meteo yeniden analizi (istasyon ölçümü değil, ticari kullanım ücretli). MGM istasyon verisi kurumsal talep/ücret gerektirir; "
+    ("NOAA GHCN-Daily", USED, "Kamuya açık istasyon ölçümleri (noaa.py, ui/weather_loader.py): Open-Meteo erişilemezse yedek, Ayarlar'da 'Yalnız NOAA' seçilirse tek kaynak. "
+     "En yakın istasyon (≤150 km); Türkiye'de il merkezlerinin çoğunda istasyon var."),
+    ("MGM iklim verileri", MISSING, "Şu an Open-Meteo yeniden analizi ya da NOAA GHCN-D istasyon verisi. MGM istasyon verisi kurumsal talep/ücret gerektirir; "
      "veri gelince weather tablosuna aynı biçimde (aylık HDD/CDD) aktarılır."),
     ("ETKB emisyon faktörleri", USED, "2023 dönemi (26.12.2025 yayım) faktörleri varsayılan; Ayarlar'dan güncellenir."),
     ("Güncel enerji fiyatları", PARTIAL, "Fatura tutarları (ölçülen) ya da Ayarlar'daki tarife (tahmini). EPDK tarife tablolarının otomatik alınması yok."),

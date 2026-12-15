@@ -105,7 +105,8 @@ def assumptions_from_json(text: str) -> Assumptions:
 
 class Store:
     def __init__(self, path: str | None = None):
-        self.conn = sqlite3.connect(path or default_path())
+        self.path = str(path or default_path())
+        self.conn = sqlite3.connect(self.path)
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA)
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(buildings)")}
@@ -222,6 +223,11 @@ class Store:
         with self.conn:
             self.conn.executemany("INSERT OR REPLACE INTO weather VALUES (?,?,?,?,?,?,?)",
                                   [(k[0], k[1], y, m, h, c, n) for (y, m), (h, c, n) in dd.items()])
+
+    def clear_weather(self, lat: float, lon: float):
+        k = self.weather_key(lat, lon)
+        with self.conn:
+            self.conn.execute("DELETE FROM weather WHERE lat=? AND lon=?", k)
 
     def load_weather(self, lat: float, lon: float) -> dict:
         k = self.weather_key(lat, lon)

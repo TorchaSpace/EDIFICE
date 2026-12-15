@@ -64,6 +64,10 @@ def test_loaders_survive_network_failure(monkeypatch, tmp_path):
     monkeypatch.setattr(weather, "forecast_url", lambda *a, **k: dead)
     monkeypatch.setattr(solar, "request_url", lambda *a, **k: dead)
     monkeypatch.setattr(geocode, "_url", lambda *a, **k: dead)
+    from edifice import noaa
+    monkeypatch.setattr(noaa, "STATIONS_URL", dead)                # yedek hava kaynağı da erişilemez
+    monkeypatch.setattr(noaa, "csv_url", lambda *a, **k: dead)
+    monkeypatch.setattr(noaa, "STATIONS_MAX_AGE_DAYS", -1)        # önbellekteki istasyon listesi kullanılmasın
     from edifice.ui.climate_page import ClimateLoader
     from edifice.ui.solar_page import SolarLoader
     from edifice.ui.weather_loader import WeatherLoader

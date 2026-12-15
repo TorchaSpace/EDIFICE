@@ -22,7 +22,7 @@ Bu dosya `edifice/evidence.py` kaydından üretilir (`python tools/make_docs.py`
 | Sınıf | Benzer binalara göre yüzdelik | log-normal model, σ=0,35 | Varsayım | ES_SCORE | Medyan = kıyas değeri; dağılım şekli varsayımdır, ENERGY STAR regresyon kullanır. |
 | Skor | Health Score yöntemi | 4 bileşen, ağırlıklı ortalama | Özet okundu | JRC2008 | Normalizasyon eşikleri ve ağırlıklar uzman kararıdır; skor ağırlık duyarlılığı aralığıyla birlikte gösterilir. |
 | Skor | Ekipman ömrü | Tür başına 15-30 yıl | İkincil aktarım | ASHRAE_LIFE | Soğutucu, kazan, santral ve pompa için ayrı ömür kullanılır. |
-| Hava | Hava normalizasyonu yöntemi | aylık tüketim = a + b·HDD + c·CDD (b,c ≥ 0) | İkincil aktarım | IPMVP, OPENMETEO | Derece-gün regresyonu; R² < 0,3 ise düzeltme yapılmaz, 0,6 üstü “güvenilir” sayılır (eşikler varsayımdır). Normal yıl: son 10 tam yılın aylık ortalaması. |
+| Hava | Hava normalizasyonu yöntemi | aylık tüketim = a + b·HDD + c·CDD (b,c ≥ 0) | İkincil aktarım | IPMVP, OPENMETEO, NOAA_GHCN | Derece-gün regresyonu; R² < 0,3 ise düzeltme yapılmaz, 0,6 üstü “güvenilir” sayılır (eşikler varsayımdır). Normal yıl: son 10 tam yılın aylık ortalaması. |
 | Hava | Isıtma derece-gün taban sıcaklığı | 15 °C | Varsayım | - | Günlük ortalama sıcaklığın bu değerin altı ısıtma yükü sayılır; kaynak doğrulanmadı, binaya göre değişir. |
 | Hava | Soğutma derece-gün taban sıcaklığı | 22 °C | Varsayım | - | Günlük ortalama sıcaklığın bu değerin üstü soğutma yükü sayılır; kaynak doğrulanmadı, binaya göre değişir. |
 | Karbon | CRREM yolu (yol aşımı) | kullanıcının içe aktardığı resmî dosyadan | Kaynak okundu | CRREM | Uygulama CRREM verisi içermez (lisans). Türkiye kapsamda olmadığı için vekil ülke seçilir; şebeke dekarbonizasyonu isteğe bağlı ve model varsayımıdır. |
@@ -78,6 +78,14 @@ Open-Meteo Historical Weather API (günlük ortalama sıcaklık, geçmiş hava v
 Hava verisi hizmeti belgesi; veri yeniden analiz tabanlıdır, istasyon ölçümü değildir. Ücretsiz kullanım ticari olmayan amaçlıdır; ticari dağıtımda ücretli plan ya da kendi barındırma gerekir.
 
 https://open-meteo.com/en/docs/historical-weather-api
+
+### NOAA_GHCN (Kaynak okundu)
+
+Menne, M.J. vd. (2012). An overview of the Global Historical Climatology Network-Daily database. J. Atmos. Oceanic Technol., 29, 897-910; NOAA NCEI GHCN-Daily (AWS açık veri: noaa-ghcn-pds).
+
+Kamuya açık istasyon ölçümleri (günlük TAVG, yoksa (TMAX+TMIN)/2). En yakın istasyon binadan uzakta olabilir; %80'den fazla ölçülmüş aylarda eksik günler ölçeklenir (tahmin).
+
+https://registry.opendata.aws/noaa-ghcn/
 
 ### IPMVP (İkincil aktarım)
 
