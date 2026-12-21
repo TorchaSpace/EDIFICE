@@ -191,7 +191,7 @@ class ChatPage:
             wrap.addWidget(lbl, 1)
             wrap.addStretch(0)
         self.msgs.insertLayout(self.msgs.count() - 1, wrap)
-        QTimer.singleShot(30, lambda: self.area.verticalScrollBar().setValue(self.area.verticalScrollBar().maximum()))
+        QTimer.singleShot(30, self.area, lambda: self.area.verticalScrollBar().setValue(self.area.verticalScrollBar().maximum()))
         return lbl
 
     def _add_chart(self, spec: dict):
@@ -201,7 +201,7 @@ class ChatPage:
         wrap.addWidget(w, 1)
         wrap.addStretch(0)
         self.msgs.insertLayout(self.msgs.count() - 1, wrap)
-        QTimer.singleShot(60, lambda: self.area.verticalScrollBar().setValue(self.area.verticalScrollBar().maximum()))
+        QTimer.singleShot(60, self.area, lambda: self.area.verticalScrollBar().setValue(self.area.verticalScrollBar().maximum()))
 
     def send(self, text: str, forced: str | None = None, echo: bool = True):
         text = text.strip()

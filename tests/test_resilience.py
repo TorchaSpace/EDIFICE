@@ -80,7 +80,7 @@ def test_loaders_survive_network_failure(monkeypatch, tmp_path):
                                        (SolarLoader, lambda l: l.load(st, proj), {"ağ"})):
         loader = loader_cls()
         keep.append(loader)
-        got, loop = _wait(loader, "done")
+        got, loop = _wait(loader, "done", ms=45000)     # Windows'ta reddedilen bağlantı ≈2 sn sürer; hava yükleyici 2 kaynak dener
         call(loader)
         if not got:
             loop.exec()

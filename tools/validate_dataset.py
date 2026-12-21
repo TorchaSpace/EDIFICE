@@ -19,6 +19,11 @@ from edifice.validation_batch import run, summary_text, write_xlsx  # noqa: E402
 
 
 def main(argv=None) -> int:
+    for stream in (sys.stdout, sys.stderr):           # Windows konsolu (cp1252) Türkçe karakterde çökmesin
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--db", default=str(default_path()))
     ap.add_argument("--out", default="dogrulama_raporu.xlsx")
