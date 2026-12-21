@@ -90,7 +90,7 @@ def test_cli_does_not_modify_source_db(tmp_path):
     out = tmp_path / "rapor.xlsx"
     root = Path(__file__).resolve().parent.parent
     r = subprocess.run([sys.executable, str(root / "tools" / "validate_dataset.py"), "--db", str(db), "--out", str(out)],
-                       capture_output=True, text=True, timeout=120)
+                       capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert r.returncode == 0, r.stderr
     assert out.exists() and "Doğalgaz: 4 binada" in r.stdout
     assert db.read_bytes() == before
